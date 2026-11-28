@@ -1,0 +1,566 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FEH Live</title>
+<style>
+:root { --bg:#f6f7f9; --card:#fff; --ink:#1b1f24; --mute:#68707a; --line:#d9dde3; --acc:#2563eb;
+        --warn:#d97706; --bad:#dc2626; --ok:#16a34a; --grid:#eceef1; --cur:#7c3aed; }
+@media (prefers-color-scheme: dark) {
+  :root { --bg:#111418; --card:#1a1e24; --ink:#e7eaee; --mute:#9aa3ad; --line:#2c323a; --acc:#60a5fa;
+          --warn:#f59e0b; --bad:#f87171; --ok:#4ade80; --grid:#232830; --cur:#a78bfa; }
+}
+* { box-sizing:border-box }
+body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif }
+header { position:sticky; top:0; z-index:2; background:var(--bg); display:flex; flex-wrap:wrap; gap:8px; align-items:center;
+         padding:10px 16px; border-bottom:1px solid var(--line) }
+h1 { font-size:17px; margin:0 8px 0 0 }
+.chip { font-size:12px; padding:2px 8px; border-radius:999px; border:1px solid var(--line); color:var(--mute) }
+.chip.on { color:var(--ok); border-color:var(--ok) }
+.chip.off { color:var(--bad); border-color:var(--bad) }
+.seg { display:inline-flex; border:1px solid var(--line); border-radius:6px; overflow:hidden; margin-left:auto }
+.seg button { border:0; border-radius:0; padding:3px 10px; font-size:13px }
+.seg button.sel { background:var(--acc); color:#fff }
+main { padding:12px 16px; display:grid; gap:12px; max-width:1300px; margin:0 auto }
+.card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px }
+.card h2 { font-size:13px; text-transform:uppercase; letter-spacing:.04em; color:var(--mute); margin:0 0 8px }
+.plots { display:grid; gap:10px; grid-template-columns:repeat(auto-fill,minmax(280px,1fr)) }
+.plot { border:1px solid var(--line); border-radius:8px; padding:6px 8px 4px }
+.plot .hd { display:flex; justify-content:space-between; align-items:baseline; gap:8px }
+.plot .nm { font-size:12px; color:var(--mute) }
+.plot .val { font-size:18px; font-variant-numeric:tabular-nums; white-space:nowrap }
+.plot .val .u { font-size:12px; color:var(--mute) }
+.plot.hover .val { color:var(--cur) }
+.plot.stale .val { color:var(--mute) }
+canvas { width:100%; height:110px; display:block; touch-action:pan-y }
+.big canvas { height:180px }
+#wake { font-size:22px; font-weight:600; text-align:center; padding:12px; border-radius:8px; border:2px solid var(--line);
+        transition:background .15s }
+#wake.hit { background:var(--bad); color:#fff; border-color:var(--bad) }
+.row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-top:10px }
+input[type=range] { flex:1; min-width:160px }
+button { font:inherit; padding:6px 12px; border-radius:6px; border:1px solid var(--line); background:var(--card); color:var(--ink); cursor:pointer }
+button.primary { background:var(--acc); color:#fff; border-color:var(--acc) }
+.note { font-size:12px; color:var(--mute); margin:8px 0 0 }
+#connect { margin-left:auto }
+.seg { margin-left:8px }
+#empty { color:var(--mute); padding:24px; text-align:center }
+.tabs { display:flex; gap:4px; padding:10px 16px 0; max-width:1300px; margin:0 auto }
+.tabs button { border-radius:6px 6px 0 0; border-bottom:0 }
+.tabs button.sel { background:var(--card); font-weight:600 }
+table.dtc { width:100%; border-collapse:collapse; font-size:14px }
+table.dtc th { text-align:left; color:var(--mute); font-weight:500; font-size:12px; border-bottom:1px solid var(--line); padding:6px }
+table.dtc td { border-bottom:1px solid var(--line); padding:6px; vertical-align:top }
+.code { font-family:ui-monospace,Consolas,monospace; font-weight:600 }
+.tag { display:inline-block; font-size:11px; padding:1px 6px; border-radius:999px; border:1px solid var(--line); margin:1px 2px 1px 0 }
+.tag.now { color:var(--bad); border-color:var(--bad) }
+.tag.mil { color:#fff; background:var(--bad); border-color:var(--bad) }
+.tag.old { color:var(--mute) }
+.mute { color:var(--mute) }
+header h1 { margin-right:4px }
+header .chip { font-size:11px; padding:1px 7px }
+#tabs { margin-left:0 }
+#tabs button.sel { background:var(--acc); color:#fff }
+.spacer { flex:1 }
+.plot .hd .btns { display:flex; gap:2px; margin-left:6px }
+.icon { border:0; background:none; color:var(--mute); padding:0 5px; font-size:15px; line-height:1; cursor:pointer; border-radius:4px }
+.icon:hover { background:var(--grid); color:var(--ink) }
+.plot .hd .nm { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.status { display:grid; grid-template-columns:repeat(auto-fill, minmax(140px, 1fr)); gap:6px; margin-bottom:10px }
+.status:empty { display:none }
+.tile { border:1px solid var(--line); border-radius:8px; padding:6px 10px; background:var(--card) }
+.tile .k { font-size:11px; color:var(--mute); text-transform:uppercase; letter-spacing:.04em }
+.tile .v { font-size:18px; font-weight:600; font-variant-numeric:tabular-nums; line-height:1.3 }
+.tile .s { font-size:12px; color:var(--mute); font-variant-numeric:tabular-nums }
+.tile.ok .v { color:var(--ok) } .tile.warn .v { color:var(--warn) } .tile.bad .v { color:var(--bad) }
+.tile.stale .v { color:var(--mute) }
+.strip { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:8px }
+.strip:empty { display:none }
+.mini { display:inline-flex; align-items:baseline; gap:6px; border:1px solid var(--line); border-radius:999px;
+        padding:2px 4px 2px 10px; font-size:12px; background:var(--card); cursor:pointer }
+.mini b { font-size:14px; font-variant-numeric:tabular-nums; font-weight:600 }
+.mini .u { color:var(--mute) }
+.mini.stale b { color:var(--mute) }
+.menu-wrap { position:relative }
+#menu { position:absolute; right:0; top:calc(100% + 4px); z-index:5; background:var(--card); border:1px solid var(--line);
+        border-radius:8px; padding:8px; min-width:230px; max-height:70vh; overflow:auto; box-shadow:0 6px 24px rgba(0,0,0,.18) }
+#menu label { display:flex; align-items:center; gap:8px; padding:3px 4px; font-size:13px; cursor:pointer }
+#menu select { margin-left:auto; font:inherit; font-size:12px }
+#menu .foot { display:flex; justify-content:space-between; margin-top:6px; border-top:1px solid var(--line); padding-top:6px }
+</style>
+</head>
+<body>
+<header>
+  <h1>FEH Live</h1>
+  <span class="seg" id="tabs">
+    <button class="sel" data-tab="battery">Battery</button><button data-tab="codes">Codes <span id="dtc-count"></span></button><button data-tab="tools">Tools</button>
+  </span>
+  <span class="chip" id="c-link">not connected</span>
+  <span class="chip" id="c-bus">bus ?</span>
+  <span class="chip" id="c-file">no run file</span>
+  <span class="spacer"></span>
+  <span class="seg" id="win">
+    <button data-s="60" class="sel">1 min</button><button data-s="300">5 min</button><button data-s="900">15 min</button>
+  </span>
+  <span class="menu-wrap"><button id="sig-btn">Signals ▾</button><div id="menu" hidden></div></span>
+  <button class="primary" id="connect">Connect</button>
+</header>
+<main>
+  <section class="card" id="tab-codes" style="display:none">
+    <div class="row" style="margin:0 0 8px">
+      <h2 style="margin:0">Trouble codes</h2>
+      <span class="mute" id="dtc-when">not read yet</span>
+      <button class="primary" id="dtc-refresh" style="margin-left:auto">Refresh</button>
+    </div>
+    <table class="dtc"><thead><tr><th>Module</th><th>Code</th><th>Description</th><th>Status</th></tr></thead>
+      <tbody id="dtc-body"><tr><td colspan="4" class="mute">Connect to read trouble codes.</td></tr></tbody></table>
+    <p class="note">Read from every module on the main CAN bus at startup and when you press Refresh (read-only; nothing is cleared).
+      Parking aid, HVAC, GEM/SJB (tire pressure), audio, front display and satellite radio are on MS-CAN, which the WiCAN
+      cannot reach; use FORScan for those.</p>
+  </section>
+  <section class="card" id="tab-tools" style="display:none">
+    <h2>Firmware</h2>
+    <table class="dtc">
+      <tr><td style="width:140px">Running</td><td class="code" id="fw-run">–</td></tr>
+      <tr><td>Other slot</td><td class="code" id="fw-other">–</td></tr>
+      <tr><td>Run file</td><td class="code" id="fw-file">–</td></tr>
+    </table>
+    <div class="row" style="margin-top:12px">
+      <button id="other" disabled>Reboot into the other firmware</button>
+      <span class="mute">Logging stops. With the one-shot MeatPi build, a power cycle comes back to feh-fw;
+        with stock MeatPi, upload feh-fw.bin on its web page (the WiCAN's address on your network).</span>
+    </div>
+    <h2 style="margin-top:18px">Last wake</h2>
+    <table class="dtc"><tbody id="wake-body"><tr><td class="mute">Connect to read.</td></tr></tbody></table>
+    <p class="note">Accelerometer in mg (1000 = 1 g). "At arming" is read right after wake-on-motion is armed, the
+      closest to the chip's internal reference; motion wake fires when any axis moves more than the threshold from it.</p>
+  </section>
+  <section class="card" id="tab-battery">
+    <div class="status" id="status"></div>
+    <div class="strip" id="strip"></div>
+    <div class="plots" id="plots"></div>
+    <p id="empty">Click Connect and choose FEH-Logger. Needs Chrome or Edge (Web Bluetooth); on iPhone use the Bluefy browser.</p>
+    <p class="note">Hover or drag across any plot to read every signal at that moment; otherwise each shows its latest value.
+      Values arrive over BLE as snapshots (default 10 per second); the SD card log has every reading.</p>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const ORDER = ['RPM','VSS','HV_KW','HV_V','HV_A','SOC','ECT','LOAD','TP','VBAT_12V','DEL_MOD_V','DISCHRG_LMT','MAX_CHRG',
+               'MAX_TEMP','MIN_TEMP','AVG_TEMP','DELT_TEMP','MAX_SOC','MIN_SOC','AVG_SOC','DELT_SOC',
+               'EVAP_TEMP','R_LEAKP','R_LEAKN','BATPAC_STAT','HEV_VEHSTAT'];
+const LABEL = { HV_KW:'HV power (+ discharge)', HV_V:'Pack voltage', HV_A:'Pack current (+ discharge)', SOC:'State of charge',
+  VBAT_12V:'12 V system', DEL_MOD_V:'Module ΔV', DISCHRG_LMT:'Discharge limit', MAX_CHRG:'Charge limit',
+  BATPAC_STAT:'Pack status (0 = OK)', HEV_VEHSTAT:'HEV status (0 = normal)',
+  RPM:'Engine speed', VSS:'Vehicle speed', ECT:'Coolant temp', IAT:'Intake air temp', AAT:'Outside temp',
+  LOAD:'Engine load', TP:'Throttle', CAT_TEMP:'Catalyst temp' };
+const HLINES = {};                                                           // no reference lines (feh-fw has no triggers)
+
+let windowMs = 60000;
+let cursorT = null;              // shared hover time (browser ms) or null
+const plots = {};                // name -> plot
+const MAX_KEEP_MS = 16 * 60000;
+
+function fmt(v, unit) {
+  if (v == null || !isFinite(v)) return '–';
+  const a = Math.abs(v);
+  const s = a >= 10000 ? v.toFixed(0) : a >= 100 ? v.toFixed(1) : a >= 10 ? v.toFixed(2) : v.toFixed(3);
+  return `${s} <span class="u">${unit || ''}</span>`;
+}
+
+function makePlot(name, unit, container, opts = {}) {
+  const el = container || document.createElement('div');
+  if (!container) {
+    el.className = 'plot';
+    el.innerHTML = `<div class="hd"><span class="nm">${LABEL[name] || name}</span><span class="val">–</span>`
+      + `<span class="btns"><button class="icon" title="Minimize" data-act="min">–</button>`
+      + `<button class="icon" title="Hide" data-act="hide">×</button></span></div><canvas></canvas>`;
+    el.querySelector('[data-act=min]').onclick = () => setMode(name, 'min');
+    el.querySelector('[data-act=hide]').onclick = () => setMode(name, 'hide');
+    $('plots').appendChild(el);
+  }
+  const p = { name, unit, el, cv: el.querySelector('canvas'), valEl: el.querySelector('.val'), pts: [],
+              hlines: opts.hlines || HLINES[name] || [], marks: [], span: opts.span, updated: 0 };
+  const setCursor = e => {
+    const r = p.cv.getBoundingClientRect();
+    const x = ((e.touches ? e.touches[0].clientX : e.clientX) - r.left) / r.width;
+    const span = p.span || windowMs;
+    cursorT = performance.now() - span + x * span;
+    if (p.span) cursorT = null;          // the IMU plot keeps its own time base
+  };
+  p.cv.addEventListener('mousemove', setCursor);
+  p.cv.addEventListener('touchstart', setCursor, {passive:true});
+  p.cv.addEventListener('touchmove', setCursor, {passive:true});
+  p.cv.addEventListener('mouseleave', () => cursorT = null);
+  p.cv.addEventListener('touchend', () => setTimeout(() => cursorT = null, 1500));
+  return p;
+}
+
+function valueAt(pts, t) {        // last sample at or before t
+  let lo = 0, hi = pts.length - 1, ans = -1;
+  while (lo <= hi) { const m = (lo + hi) >> 1; if (pts[m][0] <= t) { ans = m; lo = m + 1; } else hi = m - 1; }
+  return ans < 0 ? null : pts[ans][1];
+}
+
+function draw(p, now) {
+  const span = p.span || windowMs, cv = p.cv;
+  const dpr = devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
+  if (!w) return;
+  cv.width = w * dpr; cv.height = h * dpr;
+  const g = cv.getContext('2d'); g.scale(dpr, dpr);
+  const t0 = now - span;
+  while (p.pts.length && p.pts[0][0] < now - MAX_KEEP_MS) p.pts.shift();
+  p.marks = p.marks.filter(m => m >= t0);
+  let i0 = 0; while (i0 < p.pts.length && p.pts[i0][0] < t0) i0++;
+  const vis = p.pts.slice(Math.max(0, i0 - 1));
+  let lo = Infinity, hi = -Infinity;
+  for (const q of vis) { lo = Math.min(lo, q[1]); hi = Math.max(hi, q[1]); }
+  for (const l of p.hlines) if (isFinite(lo) && l >= lo - (hi - lo) && l <= hi + (hi - lo) * 2 + 1) { lo = Math.min(lo, l); hi = Math.max(hi, l); }
+  if (!isFinite(lo)) { lo = 0; hi = 1; }
+  if (hi - lo < 1e-9) { const d = Math.abs(hi) * 0.01 || 0.5; hi += d; lo -= d; }
+  const pad = (hi - lo) * 0.08; lo -= pad; hi += pad;
+  const X = t => (t - t0) / span * w, Y = v => h - 4 - (v - lo) / (hi - lo) * (h - 8);
+
+  g.strokeStyle = css('--grid'); g.fillStyle = css('--mute'); g.font = '10px system-ui'; g.lineWidth = 1;
+  for (let k = 0; k <= 3; k++) {
+    const v = lo + (hi - lo) * k / 3, y = Y(v);
+    g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke();
+    const d = hi - lo; g.fillText(d < 0.1 ? v.toFixed(3) : d < 5 ? v.toFixed(2) : d < 50 ? v.toFixed(1) : v.toFixed(0), 2, y - 2);
+  }
+  g.strokeStyle = css('--warn');
+  for (const m of p.marks) { g.beginPath(); g.moveTo(X(m), 0); g.lineTo(X(m), h); g.stroke(); }
+  g.strokeStyle = css('--bad'); g.setLineDash([4, 4]);
+  for (const l of p.hlines) { if (l < lo || l > hi) continue; g.beginPath(); g.moveTo(0, Y(l)); g.lineTo(w, Y(l)); g.stroke(); }
+  g.setLineDash([]);
+  g.strokeStyle = css('--acc'); g.lineWidth = 1.5; g.beginPath();
+  vis.forEach((q, k) => k ? g.lineTo(X(q[0]), Y(q[1])) : g.moveTo(X(q[0]), Y(q[1])));
+  g.stroke();
+
+  const hover = !p.span && cursorT != null && cursorT >= t0 && cursorT <= now;
+  let v;
+  if (hover) {
+    v = valueAt(p.pts, cursorT);
+    g.strokeStyle = css('--cur'); g.beginPath(); g.moveTo(X(cursorT), 0); g.lineTo(X(cursorT), h); g.stroke();
+    if (v != null) { g.fillStyle = css('--cur'); g.beginPath(); g.arc(X(cursorT), Y(v), 3, 0, 7); g.fill(); }
+  } else {
+    v = p.pts.length ? p.pts[p.pts.length - 1][1] : null;
+  }
+  p.el.classList.toggle('hover', hover);
+  p.el.classList.toggle('stale', !hover && now - p.updated > 3000);
+  if (p.valEl && !p.span) p.valEl.innerHTML = fmt(v, p.unit) + (hover ? ` <span class="u">${((now - cursorT) / 1000).toFixed(1)} s ago</span>` : '');
+}
+
+
+/* ---- BLE ---- */
+const SVC  = 'f3e10000-5a1b-4c6d-9e2f-7a8b9c0d1e2f';
+const META = 'f3e10001-5a1b-4c6d-9e2f-7a8b9c0d1e2f';
+const DATA = 'f3e10002-5a1b-4c6d-9e2f-7a8b9c0d1e2f';
+const TIME = 'f3e10003-5a1b-4c6d-9e2f-7a8b9c0d1e2f';
+const CTRL = 'f3e10004-5a1b-4c6d-9e2f-7a8b9c0d1e2f';
+const DTCC = 'f3e10005-5a1b-4c6d-9e2f-7a8b9c0d1e2f';
+let ctrl = null, dtcChar = null;
+
+/* ---- trouble codes ---- */
+const DTC_TEXT = {   // from this car's FORScan reports; others show as unknown
+  P1A10: 'Hybrid Powertrain Control Module - Battery Disabled', B1318: 'Battery voltage too low',
+  P0A1F: 'Battery Energy Control Module', P0A7D: 'Hybrid Battery Pack State of Charge Low',
+  P0A8D: '14 Volt Power Module System Voltage Low', B1016: 'Jump Start Control Module Fault',
+  C1742: 'Rear Sounder Circuit Failure', P0562: 'System Voltage Low',
+  P0A81: 'Hybrid Battery Pack Cooling Fan Control Circuit', B12A7: 'Mode Door Actuator, Slow or Door Obstructed',
+  B2872: 'Tire Pressure Sensor Fault',
+};
+const MOD_NAME = { OBD2: 'OBD-II (emissions)', PCM: 'Powertrain', TCM: 'Transmission', BCM: 'Battery (BECM)',
+  ABS: 'ABS', '4X4M': '4x4', RCM: 'Restraints', PSCM: 'Power steering', IC: 'Instrument cluster', OCS: 'Occupant class.' };
+
+function statusTags(proto, st) {
+  const t = [];
+  const now = proto === 'KWP' ? st & 0x40 : st & 0x01;
+  if (now) t.push('<span class="tag now">present now</span>');
+  if (st & 0x80) t.push('<span class="tag mil">MIL on</span>');
+  if (proto === 'UDS' && (st & 0x04)) t.push('<span class="tag">pending</span>');
+  if (proto === 'UDS' && (st & 0x08)) t.push('<span class="tag">confirmed</span>');
+  if (!now && (st & 0x20)) t.push('<span class="tag old">previously set</span>');
+  if (proto === 'OBD') t.push('<span class="tag">stored (OBD-II)</span>');
+  return t.join('') + ` <span class="mute">${st.toString(16).toUpperCase().padStart(2, '0')}</span>`;
+}
+
+function renderDtc(d) {
+  const rows = [];
+  let count = 0;
+  for (const [name, id, proto, err, codes] of d.mods) {
+    const mod = `${MOD_NAME[name] || name} <span class="mute">${id} · ${proto}</span>`;
+    if (err) { rows.push(`<tr><td>${mod}</td><td colspan="3" class="mute">${err}</td></tr>`); continue; }
+    if (!codes.length) { rows.push(`<tr><td>${mod}</td><td colspan="3" class="mute">no codes</td></tr>`); continue; }
+    for (const [code, ftb, st] of codes) {
+      count++;
+      const full = ftb >= 0 ? `${code}-${ftb.toString(16).toUpperCase().padStart(2, '0')}` : code;
+      rows.push(`<tr><td>${mod}</td><td class="code">${full}</td><td>${DTC_TEXT[code] || '<span class="mute">unknown — look up in FORScan</span>'}</td>`
+              + `<td>${statusTags(proto, st)}</td></tr>`);
+    }
+  }
+  $('dtc-body').innerHTML = rows.join('') || '<tr><td colspan="4" class="mute">no modules answered</td></tr>';
+  $('dtc-count').textContent = count ? `(${count})` : '';
+  if (d.t && d.t !== lastScanT) { lastScanT = d.t; lastScanSeen = new Date(); }
+  $('dtc-when').textContent = d.scanning ? 'reading…'
+    : d.t ? `read ${lastScanSeen.toLocaleTimeString()}` : 'waiting for the car (bus asleep)';
+}
+let lastScanT = 0, lastScanSeen = null;
+
+/* Read a JSON characteristic in chunks: iOS truncates reads at 512 bytes. Write a u16 offset,
+ * read up to 480 bytes, repeat. Firmware before chunking rejects the write: read it whole. */
+async function readJson(ch) {
+  const parts = [];
+  try {
+    for (let off = 0; off < 16384;) {
+      const o = new DataView(new ArrayBuffer(2)); o.setUint16(0, off, true);
+      await ch.writeValue(o);
+      const v = await ch.readValue();
+      parts.push(new Uint8Array(v.buffer, v.byteOffset, v.byteLength).slice());
+      off += v.byteLength;
+      if (v.byteLength < 480) break;
+    }
+  } catch (e) {
+    if (parts.length) throw e;
+    return JSON.parse(new TextDecoder().decode(await ch.readValue()));
+  }
+  const all = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let i = 0; for (const p of parts) { all.set(p, i); i += p.length; }
+  return JSON.parse(new TextDecoder().decode(all));
+}
+
+async function readDtc() {
+  if (!dtcChar) return null;
+  const d = await readJson(dtcChar);
+  renderDtc(d);
+  return d;
+}
+
+async function refreshDtc() {
+  if (!ctrl || !dtcChar) return;
+  const before = (await readDtc() || {}).t;
+  await ctrl.writeValue(new Uint8Array([3]));
+  $('dtc-when').textContent = 'reading…';
+  for (let i = 0; i < 40; i++) {
+    await new Promise(r => setTimeout(r, 1000));
+    const d = await readDtc();
+    if (d && !d.scanning && d.t !== before) return;
+  }
+}
+let device = null, sigs = [], last = {};
+
+function showWake(w, crash) {
+  const rows = [['Reset reason', (w && w.reset) || '?']];
+  if (crash) rows.push(['Previous crash', crash.replace(/ \| /g, '\n')]);
+  if (!w || !w.ref) {
+    rows.push(['Wake cause', 'none: this boot did not come from feh-fw\'s own wake (power-on, crash or reboot)']);
+  } else {
+    const xyz = a => a.map(v => String(v).padStart(6)).join(' ');
+    const d = w.at.map((v, i) => v - w.ref[i]);
+    const over = d.map(v => Math.abs(v) > w.thr_mg);
+    rows.push(['Cause', `${w.cause} (wake #${w.n} since power-on)`],
+      ['Asleep for', `${w.asleep_s} s`],
+      ['Threshold', `${w.thr_mg} mg`],
+      ['At arming   X Y Z', xyz(w.ref)],
+      ['At wake     X Y Z', xyz(w.at)],
+      ['Change', d.map((v, i) => (over[i] ? '*' : ' ') + String(v).padStart(5)).join(' ') + '   (* = over threshold)'],
+      ['Axes fired', w.axes || 'none'],
+      ['Motion line at wake', w.line ? 'high' : 'low'],
+      ['12 V at wake', `${w.v.toFixed(2)} V`]);
+  }
+  $('wake-body').innerHTML = rows.map(([k, v]) =>
+    `<tr><td style="width:160px">${k}</td><td class="code" style="white-space:pre">${v}</td></tr>`).join('');
+}
+
+function chip(id, text, state) { $(id).textContent = text; $(id).className = 'chip' + (state ? ' ' + state : ''); }
+
+/* ---- layout: each signal is 'show', 'min' (value chip) or 'hide'; remembered per browser ---- */
+let layout = {};
+try { layout = JSON.parse(localStorage.getItem('feh.layout') || '{}'); } catch (e) { layout = {}; }
+const chips = {};
+function saveLayout() { try { localStorage.setItem('feh.layout', JSON.stringify(layout)); } catch (e) {} }
+function modeOf(n) { return layout[n] || 'show'; }
+function setMode(n, mode) {
+  if (mode === 'show') delete layout[n]; else layout[n] = mode;
+  saveLayout(); applyLayout(); renderMenu();
+}
+function applyLayout() {
+  for (const n of Object.keys(plots)) {
+    const m = modeOf(n);
+    plots[n].el.style.display = m === 'show' ? '' : 'none';
+    if (m === 'min' && !chips[n]) {
+      const c = document.createElement('span');
+      c.className = 'mini';
+      c.title = 'Click to restore';
+      c.innerHTML = `${LABEL[n] || n} <b>–</b><button class="icon" title="Hide" data-act="hide">×</button>`;
+      c.onclick = e => { if (e.target.dataset.act !== 'hide') setMode(n, 'show'); };
+      c.querySelector('[data-act=hide]').onclick = () => setMode(n, 'hide');
+      chips[n] = c;
+    }
+    if (chips[n]) {
+      if (m === 'min') $('strip').appendChild(chips[n]); else { chips[n].remove(); delete chips[n]; }
+    }
+  }
+}
+function updateChips(now) {
+  for (const n in chips) {
+    const p = plots[n], last = p.pts.length ? p.pts[p.pts.length - 1][1] : null;
+    chips[n].querySelector('b').innerHTML = fmt(last, p.unit);
+    chips[n].classList.toggle('stale', now - p.updated > 3000);
+  }
+}
+function renderMenu() {
+  const names = Object.keys(plots);
+  $('menu').innerHTML = (names.length ? names.map(n => `<label>${LABEL[n] || n}<select data-n="${n}">`
+      + ['show', 'min', 'hide'].map(m => `<option value="${m}"${modeOf(n) === m ? ' selected' : ''}>${
+        {show: 'plot', min: 'value only', hide: 'hidden'}[m]}</option>`).join('') + '</select></label>').join('')
+    : '<span class="mute">Connect first</span>')
+    + '<div class="foot"><button id="m-all">Toggle all</button><button id="m-reset">Reset layout</button></div>';
+  for (const sel of $('menu').querySelectorAll('select')) sel.onchange = () => setMode(sel.dataset.n, sel.value);
+  // anything minimized or hidden -> show everything; everything shown -> hide everything
+  $('m-all').onclick = () => {
+    const allShown = names.every(n => modeOf(n) === 'show');
+    for (const n of names) { if (allShown) layout[n] = 'hide'; else delete layout[n]; }
+    saveLayout(); applyLayout(); renderMenu();
+  };
+  $('m-reset').onclick = () => { for (const n of names) delete layout[n]; saveLayout(); applyLayout(); renderMenu(); };
+}
+$('sig-btn').onclick = e => { e.stopPropagation(); renderMenu(); $('menu').hidden = !$('menu').hidden; };
+$('menu').onclick = e => e.stopPropagation();
+document.addEventListener('click', () => { $('menu').hidden = true; });
+
+function ensurePlots() {
+  const names = sigs.map(s => s[0]);
+  if (names.includes('HV_V') && names.includes('HV_A')) names.unshift('HV_KW');
+  const units = Object.fromEntries(sigs.map(s => [s[0], s[1]])); units.HV_KW = 'kW';
+  names.sort((a, b) => (ORDER.indexOf(a) + 1 || 999) - (ORDER.indexOf(b) + 1 || 999) || a.localeCompare(b));
+  for (const n of names) if (!plots[n]) plots[n] = makePlot(n, units[n]);
+  for (const n of names) $('plots').appendChild(plots[n].el);
+  $('empty').style.display = 'none';
+  applyLayout();
+}
+
+function onData(ev) {
+  const dv = ev.target.value, now = performance.now();
+  if (dv.getUint8(0) !== 1) return;
+  const flags = dv.getUint8(1), first = dv.getUint8(2), count = dv.getUint8(3);
+  chip('c-bus', flags & 1 ? 'bus awake' : 'bus asleep', flags & 1 ? 'on' : 'off');
+  for (let k = 0; k < count; k++) {
+    const s = sigs[first + k];
+    if (!s) continue;
+    const v = dv.getFloat32(8 + 4 * k, true);
+    if (Number.isNaN(v)) continue;
+    // only plot when the value changed or 1 s passed, so slow signals keep honest step plots
+    const p = plots[s[0]], prev = last[s[0]];
+    if (!prev || prev.v !== v || now - prev.t > 1000) { p.pts.push([now, v]); p.updated = now; last[s[0]] = {v, t: now}; }
+    else p.updated = now;
+  }
+  const V = last.HV_V, A = last.HV_A;
+  if (V && A && first === 0) { plots.HV_KW.pts.push([now, V.v * A.v / 1000]); plots.HV_KW.updated = now; }
+  busAwake = !!(flags & 1);
+  if (now - statusAt > 250) { statusAt = now; updateStatus(now); }
+}
+
+/* ---- status tiles: engine, drive mode, temps, speed, battery, hybrid status codes ---- */
+let busAwake = false, statusAt = 0;
+const STALE_MS = 5000;
+function updateStatus(now) {
+  const get = n => (last[n] && now - last[n].t < STALE_MS) ? last[n].v : null;
+  const has = n => sigs.some(s => s[0] === n);
+  const f = c => (c * 9 / 5 + 32).toFixed(0);
+  const rpm = get('RPM'), vss = get('VSS'), amps = get('HV_A'), volts = get('HV_V'), soc = get('SOC');
+  const tiles = [];
+  const tile = (k, v, s, cls) => tiles.push(`<div class="tile ${v == null ? 'stale' : cls || ''}"><div class="k">${k}</div>` +
+    `<div class="v">${v == null ? '–' : v}</div><div class="s">${s || '&nbsp;'}</div></div>`);
+  if (has('RPM')) tile('Engine', rpm == null ? null : rpm > 300 ? 'running' : 'off',
+                       rpm == null ? '' : `${rpm.toFixed(0)} rpm`, rpm > 300 ? 'ok' : '');
+  let mode = null;
+  if (!busAwake) mode = 'car off';
+  else if (rpm != null && amps != null) {
+    const moving = vss != null ? vss > 1 : null;
+    if (rpm > 300) mode = amps > 5 ? 'engine + assist' : amps < -5 ? 'engine, charging' : 'engine';
+    else if (moving === true) mode = amps < -2 ? 'regen' : 'electric';
+    else if (moving === false) mode = amps < -2 ? 'charging' : 'stopped';
+  }
+  if (has('RPM')) tile('Drive mode', mode, 'derived from rpm, speed, current');
+  if (has('VSS')) { const v = get('VSS'); tile('Speed', v == null ? null : `${v.toFixed(0)} km/h`, v == null ? '' : `${(v / 1.609).toFixed(0)} mph`); }
+  if (has('ECT')) { const t = get('ECT'); tile('Coolant', t == null ? null : `${t.toFixed(0)} °C`, t == null ? '' : `${f(t)} °F`,
+                                                t != null && t > 110 ? 'bad' : t != null && t > 100 ? 'warn' : ''); }
+  if (has('SOC')) tile('HV battery', soc == null ? null : `${soc.toFixed(1)} %`,
+                       volts != null && amps != null ? `${(volts * amps / 1000).toFixed(1)} kW · ${volts.toFixed(0)} V` : '');
+  if (has('AVG_TEMP')) { const t = get('AVG_TEMP'); tile('Battery temp', t == null ? null : `${t.toFixed(0)} °C`, t == null ? '' : `${f(t)} °F`); }
+  if (has('HEV_VEHSTAT')) { const s = get('HEV_VEHSTAT'); tile('HEV status', s == null ? null : s === 0 ? 'normal' : `code ${s}`, '0 = normal', s === 0 ? 'ok' : 'warn'); }
+  if (has('BATPAC_STAT')) { const s = get('BATPAC_STAT'); tile('Pack status', s == null ? null : s === 0 ? 'OK' : `code ${s}`, '0 = pack OK', s === 0 ? 'ok' : 'warn'); }
+  if (has('AAT')) { const t = get('AAT'); tile('Outside', t == null ? null : `${t.toFixed(0)} °C`, t == null ? '' : `${f(t)} °F`); }
+  $('status').innerHTML = tiles.join('');
+}
+
+async function connect() {
+  try {
+    device = await navigator.bluetooth.requestDevice({ filters: [{ services: [SVC] }] });
+    device.addEventListener('gattserverdisconnected', () => { chip('c-link', 'disconnected', 'off'); setTimeout(reconnect, 1000); });
+    await reconnect();
+  } catch (e) { chip('c-link', e.message.slice(0, 40), 'off'); }
+}
+
+async function reconnect() {
+  if (!device) return;
+  try {
+    chip('c-link', 'connecting…');
+    const server = await device.gatt.connect();
+    const svc = await server.getPrimaryService(SVC);
+    const meta = await readJson(await svc.getCharacteristic(META));
+    sigs = meta.sigs;
+    chip('c-file', meta.file || 'no run file');
+    const t = new DataView(new ArrayBuffer(10)); t.setBigInt64(0, BigInt(Date.now()), true);
+    t.setInt16(8, new Date().getTimezoneOffset(), true);              // local time for file names
+    await (await svc.getCharacteristic(TIME)).writeValue(t);          // keep the WiCAN clock right
+    try { ctrl = await svc.getCharacteristic(CTRL); } catch (e) { ctrl = null; }
+    $('fw-run').textContent = 'feh-fw ' + meta.fw;
+    $('fw-other').textContent = meta.other || 'empty';
+    $('fw-file').textContent = meta.file || 'none';
+    showWake(meta.wake, meta.crash);
+    $('other').disabled = !(ctrl && meta.other);
+    const data = await svc.getCharacteristic(DATA);
+    data.addEventListener('characteristicvaluechanged', onData);
+    await data.startNotifications();
+    ensurePlots();
+    try { dtcChar = await svc.getCharacteristic(DTCC); } catch (e) { dtcChar = null; }
+    readDtc().catch(() => {});
+    chip('c-link', `connected · fw ${meta.fw}`, 'on');
+  } catch (e) {
+    console.error('connect failed', e);
+    chip('c-link', `retrying: ${(e && (e.name + ' ' + e.message)) || e}`.slice(0, 90), 'off');
+    setTimeout(reconnect, 3000);
+  }
+}
+
+$('connect').onclick = connect;
+$('dtc-refresh').onclick = () => refreshDtc().catch(e => $('dtc-when').textContent = 'refresh failed');
+for (const b of document.querySelectorAll('#tabs button')) b.onclick = () => {
+  for (const x of document.querySelectorAll('#tabs button')) x.classList.toggle('sel', x === b);
+  for (const t of ['battery', 'codes', 'tools']) $('tab-' + t).style.display = b.dataset.tab === t ? '' : 'none';
+  if (b.dataset.tab === 'codes') readDtc().catch(() => {});
+};
+$('other').onclick = async () => {
+  if (!ctrl || !confirm(`Reboot the WiCAN into ${$('fw-other').textContent}? Logging stops until feh-fw is booted again.`)) return;
+  device.removeEventListener && (device.ongattserverdisconnected = null);
+  await ctrl.writeValue(new Uint8Array([1]));
+  chip('c-link', 'rebooting to the other firmware', 'off');
+};
+if (!navigator.bluetooth) chip('c-link', 'no Web Bluetooth in this browser', 'off');
+for (const b of document.querySelectorAll('#win button')) b.onclick = () => {
+  windowMs = +b.dataset.s * 1000;
+  for (const x of document.querySelectorAll('#win button')) x.classList.toggle('sel', x === b);
+};
+function frame() {
+  const now = performance.now();
+  for (const k in plots) if (modeOf(k) === 'show') draw(plots[k], now);
+  updateChips(now);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
