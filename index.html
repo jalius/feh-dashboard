@@ -127,6 +127,7 @@ body.arranging .grip { display:inline }
   <span class="chip" id="c-link">not connected</span>
   <span class="chip" id="c-bus">bus ?</span>
   <span class="chip" id="c-file">no run file</span>
+  <span class="chip" id="c-hist" hidden></span>
   <span class="spacer"></span>
   <span class="seg" id="win">
     <button data-s="60" class="sel">1 min</button><button data-s="300">5 min</button><button data-s="900">15 min</button>
@@ -320,6 +321,7 @@ const DATA = 'f3e10002-5a1b-4c6d-9e2f-7a8b9c0d1e2f';
 const TIME = 'f3e10003-5a1b-4c6d-9e2f-7a8b9c0d1e2f';
 const CTRL = 'f3e10004-5a1b-4c6d-9e2f-7a8b9c0d1e2f';
 const DTCC = 'f3e10005-5a1b-4c6d-9e2f-7a8b9c0d1e2f';
+const HIST = 'f3e10006-5a1b-4c6d-9e2f-7a8b9c0d1e2f';
 let ctrl = null, dtcChar = null;
 
 /* ---- trouble codes ---- */
@@ -505,6 +507,7 @@ function onData(ev) {
   const dv = ev.target.value, now = performance.now();
   if (dv.getUint8(0) !== 1) return;
   const flags = dv.getUint8(1), first = dv.getUint8(2), count = dv.getUint8(3);
+  if (devOff == null) devOff = now - dv.getUint32(4, true);   // browser time of WiCAN boot: lines history up with live data
   chip('c-bus', flags & 1 ? 'bus awake' : 'bus asleep', flags & 1 ? 'on' : 'off');
   for (let k = 0; k < count; k++) {
     const s = sigs[first + k];
@@ -519,11 +522,144 @@ function onData(ev) {
   const V = last.HV_V, A = last.HV_A;
   if (V && A && first === 0) { plots.HV_KW.pts.push([now, V.v * A.v / 1000]); plots.HV_KW.updated = now; }
   busAwake = !!(flags & 1);
+  readyStep(now);
   if (now - statusAt > 250) { statusAt = now; updateStatus(now); }
 }
 
 /* ---- status tiles: engine, drive mode, temps, speed, battery, hybrid status codes ---- */
 let busAwake = false, statusAt = 0;
+
+/* ---- start-up readiness: is the pack fit to drive off yet? Same rules and thresholds as readiness.py
+ * (repo root), which replays them over recorded starts. Watches the engine crank right after key-on:
+ * the pack's voltage dip, volts lost per amp, module spread; plus key-on SOC / weakest module / limit.
+ * WARN: wait for a charge (0.15 Ah), or the BECM catching up (limit -30 % or SOC -5), at least 30 s, and
+ *       never while the discharge limit is under 15 kW.  CAUTION: resting voltage borderline: wait 45 s.
+ * A hybrid shutdown (HEV_VEHSTAT 3) ends it until the next key-on. ---- */
+const RT = { crank_v_min: 270, crank_r: 0.8, crank_dmv: 1.0, min_soc: 25, rest_v: 305, rest_soc: 40, caution_v: 320,
+             caution_wait_s: 45, clear_ah: 0.15, clear_lim_drop: 0.30, clear_soc_drop: 5, min_wait_s: 30, ready_lim_w: 15000 };
+let RD = null;                             // readiness state for this key cycle
+function readyReset(now) {
+  RD = { keyOn: now, crankAt: null, rpmPrev: null, stopped: false, buf: [], pairs: [], soc0: null, msoc0: null, lim0: null,
+         level: null, reasons: [], ah: 0, lastAt: now, limDropped: false, socDropped: false, readyAt: null, shut: false,
+         vrest: null, vmin: null, R: null, dmv: null, missed: false };
+}
+function readyStep(now) {
+  const v = n => (last[n] ? last[n].v : null);
+  if (!busAwake) { if (RD && now - RD.lastAt > 10000) RD = null; return; }   // car off: next wake is a new key cycle
+  if (!RD) readyReset(now);
+  const r = RD, dt = (now - r.lastAt) / 1000; r.lastAt = now;
+  const V = v('HV_V'), A = v('HV_A'), rpm = v('RPM'), soc = v('SOC'), msoc = v('MIN_SOC'), lim = v('DISCHRG_LMT');
+  if (r.soc0 == null && soc > 0) r.soc0 = soc;
+  if (r.msoc0 == null && msoc > 0) r.msoc0 = msoc;
+  if (r.lim0 == null && lim != null) r.lim0 = lim;
+  if (v('HEV_VEHSTAT') === 3) r.shut = true;
+  if (r.crankAt == null) {                                  // before the crank: keep the last 2 s
+    if (V != null && A != null) { r.buf.push([now, V, A, v('DEL_MOD_V')]); while (r.buf.length && r.buf[0][0] < now - 2000) r.buf.shift(); }
+    if (rpm != null) {
+      if (rpm < 50) r.stopped = true;                       // the engine was off at some point after key-on
+      if (rpm > 300) {                                      // a slow start can pass 50..300 between readings
+        r.crankAt = now;
+        if (!r.stopped) r.missed = true;                    // engine already running when we connected
+      }
+      r.rpmPrev = rpm;
+    }
+    return;
+  }
+  const since = (now - r.crankAt) / 1000;
+  if (since <= 3 && V != null && A != null) r.buf.push([now, V, A, v('DEL_MOD_V')]);
+  if (r.level == null && since > 3) readyEvaluate(r);
+  if (r.level == null) return;
+  if (A != null && A < 0) r.ah += -A * dt / 3600;          // charge going into the pack
+  if (lim != null && r.lim0 && lim <= r.lim0 * (1 - RT.clear_lim_drop)) r.limDropped = true;
+  if (soc != null && r.soc0 != null && soc <= r.soc0 - RT.clear_soc_drop) r.socDropped = true;
+  if (r.shut || r.readyAt) return;
+  const limOk = lim != null && lim >= RT.ready_lim_w;
+  if (r.level === 'caution' && since >= RT.caution_wait_s) r.readyAt = now;
+  if (r.level === 'warn' && since >= RT.min_wait_s && limOk && (r.ah >= RT.clear_ah || r.limDropped || r.socDropped)) r.readyAt = now;
+}
+function readyEvaluate(r) {
+  const crank = r.buf;                                      // 2 s before the crank to 3 s after
+  r.vmin = crank.length ? Math.min(...crank.map(c => c[1])) : null;
+  const d = crank.map(c => c[3]).filter(x => x != null); r.dmv = d.length ? Math.max(...d) : null;
+  if (crank.length >= 5 && !r.missed) {                     // volts lost per amp: least squares of V on A
+    const n = crank.length, ma = crank.reduce((s, c) => s + c[2], 0) / n, mv = crank.reduce((s, c) => s + c[1], 0) / n;
+    const sxx = crank.reduce((s, c) => s + (c[2] - ma) ** 2, 0);
+    if (sxx > 20) { r.R = -crank.reduce((s, c) => s + (c[2] - ma) * (c[1] - mv), 0) / sxx; r.vrest = mv + r.R * ma; }
+  }
+  const msoc = r.msoc0 != null ? r.msoc0 : r.soc0, why = [];
+  if (r.lim0 != null && r.lim0 < RT.ready_lim_w) why.push(`limit ${(r.lim0 / 1000).toFixed(0)} kW`);
+  if (!r.missed) {
+    if (r.vmin != null && r.vmin < RT.crank_v_min) why.push(`crank dip to ${r.vmin.toFixed(0)} V`);
+    if (r.R != null && r.R > RT.crank_r) why.push(`sag ${r.R.toFixed(2)} V/A`);
+    if (r.dmv != null && r.dmv > RT.crank_dmv) why.push(`module ΔV ${r.dmv.toFixed(2)} V`);
+  }
+  if (msoc != null && msoc < RT.min_soc) why.push(`weakest module ${msoc.toFixed(0)} %`);
+  if (r.vrest != null && r.soc0 != null && r.vrest < RT.rest_v && r.soc0 >= RT.rest_soc) why.push(`SOC ${r.soc0.toFixed(0)} % but ${r.vrest.toFixed(0)} V`);
+  r.reasons = why;
+  r.level = why.length ? 'warn' : (r.vrest != null && r.vrest < RT.caution_v) ? 'caution' : 'ok';
+  if (r.level === 'caution') r.reasons = [`resting ${r.vrest.toFixed(0)} V`];
+}
+/* Connected after the crank: rebuild it from the back-filled history (per-second min and max of every signal).
+ * Coarser than live (each second gives two points, its min and max), so the sag fit pairs each second's highest
+ * current with its lowest voltage and vice versa. Runs once the whole history has arrived. */
+function readyFromHistory() {
+  const r = RD;
+  if (!r || r.fromHistory) return;
+  // a crank seen live after connecting counts only if the history has no key-on crank of its own (connecting
+  // during an engine auto-stop would otherwise take the next hybrid restart for the crank)
+  const P = n => (plots[n] ? plots[n].pts.filter(p => p[0] < r.keyOn) : []);
+  const sec = pts => {                                      // {second start: [min, max]} from the back-fill's 2 points per second
+    const m = new Map();
+    for (const [t, v] of pts) { const s = Math.floor(t / 1000) * 1000; const e = m.get(s); m.set(s, e ? [Math.min(e[0], v), Math.max(e[1], v)] : [v, v]); }
+    return m;
+  };
+  // the key-on is the start of the latest unbroken stretch of history (a gap = car off); the crank is the first
+  // stopped -> running within 2 minutes of it. Later ones are the hybrid restarting its engine while driving.
+  const rpm = [...sec(P('RPM'))].sort((a, b) => a[0] - b[0]);
+  let keyOn = null;
+  for (let i = 0; i < rpm.length; i++) if (i === 0 || rpm[i][0] - rpm[i - 1][0] > 5000) keyOn = rpm[i][0];
+  let crank = null, stopped = false;
+  for (let i = 0; i < rpm.length && keyOn != null; i++) {
+    const [s, [mn, mx]] = rpm[i];
+    if (s < keyOn) continue;
+    if (s - keyOn > 120000) break;
+    if (mn < 50) stopped = true;                            // the engine was off at some point after key-on
+    if (mx > 300 && (stopped || s - keyOn <= 3000)) { crank = s; break; }
+  }
+  if (crank == null) return;                                // key-on not in the last 15 minutes, or no crank seen: keep the partial check
+  const V = sec(P('HV_V')), A = sec(P('HV_A')), D = sec(P('DEL_MOD_V'));
+  r.fromHistory = true; r.missed = false; r.crankAt = crank; r.buf = []; r.readyAt = null;
+  for (let s = crank - 2000; s <= crank + 3000; s += 1000) {
+    const v = V.get(s), a = A.get(s), d = D.get(s);
+    if (!v || !a) continue;
+    r.buf.push([s, v[0], a[1], d ? d[1] : null], [s + 500, v[1], a[0], d ? d[0] : null]);
+  }
+  const first = (n, after) => { const p = P(n).find(q => q[0] >= after && !(q[1] === 0 && /SOC/.test(n))); return p ? p[1] : null; };
+  r.soc0 = first('SOC', crank - 2000); r.msoc0 = first('MIN_SOC', crank - 2000); r.lim0 = first('DISCHRG_LMT', crank - 2000);
+  r.level = null; readyEvaluate(r);
+  // what happened since the crank: charge into the pack, limit / SOC corrections, a shutdown
+  for (const [s, [lo, hi]] of A) if (s > crank) r.ah += Math.max(0, -(lo + hi) / 2) / 3600;
+  if (r.lim0) r.limDropped = P('DISCHRG_LMT').some(p => p[0] > crank && p[1] <= r.lim0 * (1 - RT.clear_lim_drop));
+  if (r.soc0 != null) r.socDropped = P('SOC').some(p => p[0] > crank && p[1] <= r.soc0 - RT.clear_soc_drop);
+  if (P('HEV_VEHSTAT').some(p => p[0] > crank && p[1] === 3)) r.shut = true;
+  readyStep(performance.now());                             // let the clear rules run on the current values
+}
+
+function readyTile(now) {                                   // [value, sub, class] or null
+  const r = RD;
+  if (!r) return null;
+  if (r.shut) return ['stop', 'hybrid shut down: restart and let it charge', 'bad'];
+  if (r.crankAt == null) return ['waiting', 'checks the pack at the engine crank', ''];
+  if (r.level == null) return ['checking…', 'measuring the crank', ''];
+  const since = Math.floor((now - r.crankAt) / 1000);
+  const tail = r.missed ? ' (crank not seen)' : r.fromHistory ? ' (crank from history)' : '';
+  if (r.level === 'ok' || r.readyAt) return ['ready', (r.level === 'ok' ? 'pack looks normal' : 'recovered') + tail, 'ok'];
+  if (r.level === 'caution') return [`wait ${Math.max(0, RT.caution_wait_s - since)} s`, `${r.reasons.join(', ')}: let it charge`, 'warn'];
+  const lim = last.DISCHRG_LMT ? last.DISCHRG_LMT.v : null;
+  const need = lim != null && lim < RT.ready_lim_w ? `limit ${(lim / 1000).toFixed(0)} kW` :
+               `charged ${r.ah.toFixed(2)}/${RT.clear_ah} Ah`;
+  return ['let it charge', `${r.reasons.join(', ')} · ${need}${tail}`, lim != null && lim === 0 ? 'bad' : 'warn'];
+}
 const STALE_MS = 5000;
 function updateStatus(now) {
   const get = n => (last[n] && now - last[n].t < STALE_MS) ? last[n].v : null;
@@ -534,6 +670,8 @@ function updateStatus(now) {
   let minor = false;                                       // tiles after the battery group are drawn smaller
   const tile = (k, v, s, cls) => tiles.push({ key: k, html: `<div class="tile ${minor ? 'minor ' : ''}${v == null ? 'stale' : cls || ''}" data-key="${k}">` +
     `<div class="k"><span class="grip">⋮⋮</span>${k}</div><div class="v">${v == null ? '–' : v}</div><div class="s">${s || '&nbsp;'}</div></div>` });
+  const rt = readyTile(now);
+  if (rt) tile('Start-up', rt[0], rt[1], rt[2]);
   /* battery first. Colors use the logger's trigger levels (config.json): module ΔV > 0.5 V, discharge limit < 20 kW */
   if (has('HV_V')) tile('Pack voltage', volts == null ? null : `${volts.toFixed(1)} V`,
                         volts != null && amps != null ? `${(volts * amps / 1000).toFixed(1)} kW` : '');
@@ -667,9 +805,11 @@ async function reconnect() {
     showWake(meta.wake, meta.crash);
     $('other').disabled = !(ctrl && meta.other);
     const data = await svc.getCharacteristic(DATA);
+    devOff = null; hist = null;
     data.addEventListener('characteristicvaluechanged', onData);
     await data.startNotifications();
     ensurePlots();
+    loadHistory(svc).catch(e => { console.warn('history', e); histChip(''); });
     try { dtcChar = await svc.getCharacteristic(DTCC); } catch (e) { dtcChar = null; }
     readDtc().catch(() => {});
     chip('c-link', `connected · fw ${meta.fw}`, 'on');
@@ -678,6 +818,99 @@ async function reconnect() {
     chip('c-link', `retrying: ${(e && (e.name + ' ' + e.message)) || e}`.slice(0, 90), 'off');
     setTimeout(reconnect, 3000);
   }
+}
+
+/* ---- History back-fill: on connect, the last 15 minutes from the WiCAN's per-second min/max memory ----
+ * Battery signals first, then the rest. The snapshot arrives as notifications "u32 offset + bytes";
+ * a gap asks for a resend from where it broke. Format: firmware main/history.c. */
+let devOff = null;                         // performance.now() at WiCAN boot (from the live frames)
+const BATTERY = ['HV_V','HV_A','DEL_MOD_V','DISCHRG_LMT','MAX_CHRG','SOC','MIN_SOC','MAX_SOC','AVG_SOC','DELT_SOC'];
+const HIST_S = 900;
+let hist = null;                           // transfer in progress
+function histChip(text) { const c = $('c-hist'); c.hidden = !text; c.textContent = text || ''; }
+
+function histDecode(buf) {
+  const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+  if (dv.getUint8(4) !== 1) return;
+  const n = dv.getUint8(5), m = dv.getUint16(6, true), end = dv.getUint32(8, true);
+  let h = 12, d = 12 + n * 12;
+  for (let j = 0; j < n; j++, h += 12) {
+    const idx = dv.getUint8(h), base = dv.getFloat32(h + 4, true), step = dv.getFloat32(h + 8, true);
+    const s = sigs[idx], p = s && plots[s[0]];
+    if (!p) { d += m * 4; continue; }
+    const firstLive = p.pts.length ? p.pts[0][0] : Infinity, add = [];
+    for (let k = 0; k < m; k++, d += 4) {
+      const q0 = dv.getInt16(d, true), q1 = dv.getInt16(d + 2, true);
+      if (q0 === -32768) continue;
+      const t = devOff + (end - (m - 1) + k) * 1000;     // start of that second, in browser time
+      const lo = base + (q0 + 32767) * step, hi = base + (q1 + 32767) * step;
+      if (t + 750 >= firstLive) break;                   // live data takes over from here
+      add.push([t + 250, lo]);
+      if (hi !== lo) add.push([t + 750, hi]);            // min then max: spikes inside a second still show
+    }
+    if (add.length) { p.pts = add.concat(p.pts); p.updated = Math.max(p.updated, add[add.length - 1][0]); }
+  }
+}
+
+let histQueue = [], histTimer = null;
+function histSend(ch, bytes) { return ch.writeValue(bytes).catch(() => {}); }
+function histResend(from) {
+  const b = new DataView(new ArrayBuffer(5)); b.setUint8(0, 2); b.setUint32(1, from, true);
+  hist.asked = from; hist.at = performance.now(); histSend(hist.ch, b);
+}
+function histStart(ch, names) {
+  let mask = 0n;
+  sigs.forEach((s, i) => { if (names.includes(s[0]) && i < 64) mask |= 1n << BigInt(i); });
+  if (!mask) return false;
+  const b = new DataView(new ArrayBuffer(11));
+  b.setUint8(0, 1); b.setBigUint64(1, mask, true); b.setUint16(9, HIST_S, true);
+  const now = performance.now();
+  hist = { ch, req: b, buf: null, got: 0, total: 0, asked: -1, at: now, prog: now };   // at: last ask, prog: last progress
+  histSend(ch, b);
+  return true;
+}
+function histNext(ch) {                    // start the next group, or finish
+  hist = null;
+  while (histQueue.length && !histStart(ch, histQueue.shift())) {}
+  histChip(hist ? 'history…' : '');
+  if (!hist && histTimer) { clearInterval(histTimer); histTimer = null; }
+  if (!hist) readyFromHistory();             // all history in: rebuild a crank we connected too late to see
+}
+function histOnChunk(ev) {
+  if (!hist) return;
+  const v = ev.target.value, off = v.getUint32(0, true), data = new Uint8Array(v.buffer, v.byteOffset + 4, v.byteLength - 4);
+  if (off === 0 && !hist.buf && data.length >= 4) {
+    hist.total = new DataView(data.buffer, data.byteOffset, data.byteLength).getUint32(0, true);
+    hist.buf = new Uint8Array(hist.total);
+  }
+  if (!hist.buf || off !== hist.got) {     // a chunk went missing: ask again from the gap (once per position)
+    if (hist.buf && off > hist.got && hist.asked !== hist.got) histResend(hist.got);
+    return;
+  }
+  hist.buf.set(data.subarray(0, Math.min(data.length, hist.total - off)), off);
+  hist.got = Math.min(hist.total, off + data.length); hist.at = hist.prog = performance.now();
+  histChip(`history ${Math.round(hist.got / hist.total * 100)}%`);
+  if (hist.got >= hist.total) { histDecode(hist.buf); histNext(hist.ch); }
+}
+async function loadHistory(svc) {
+  let ch;
+  try { ch = await svc.getCharacteristic(HIST); } catch (e) { return; }   // older firmware: no history
+  for (let i = 0; i < 40 && devOff == null; i++) await new Promise(r => setTimeout(r, 100));
+  if (devOff == null) return;
+  if (!ch._feh) { ch.addEventListener('characteristicvaluechanged', histOnChunk); ch._feh = true; }
+  await ch.startNotifications();
+  histQueue = [BATTERY, sigs.map(s => s[0]).filter(n => !BATTERY.includes(n))];
+  histNext(ch);
+  // stalled for 2 s (the last chunks lost, or the request itself): ask again; give up after ~30 s of no progress
+  if (histTimer) clearInterval(histTimer);
+  histTimer = setInterval(() => {
+    if (!hist) return;
+    const now = performance.now();
+    if (now - hist.prog > 30000) { histChip('history failed'); hist = null; clearInterval(histTimer); histTimer = null; return; }
+    if (now - hist.at < 2000) return;
+    if (!hist.buf) { hist.at = now; histSend(hist.ch, hist.req); }       // the request itself was lost
+    else histResend(hist.got);
+  }, 1000);
 }
 
 /* ---- Example: made-up live data on a 3-minute drive loop, through the same path as BLE notifications ---- */
