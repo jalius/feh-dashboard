@@ -46,6 +46,7 @@ button.primary { background:var(--acc); color:#fff; border-color:var(--acc) }
 #connect { margin-left:auto }
 .seg { margin-left:8px }
 #empty { color:var(--mute); padding:24px; text-align:center }
+#empty #nodev { color:var(--ink) }
 .tabs { display:flex; gap:4px; padding:10px 16px 0; max-width:1300px; margin:0 auto }
 .tabs button { border-radius:6px 6px 0 0; border-bottom:0 }
 .tabs button.sel { background:var(--card); font-weight:600 }
@@ -75,6 +76,7 @@ header .chip { font-size:11px; padding:1px 7px }
 .tile .s { font-size:12px; color:var(--mute); font-variant-numeric:tabular-nums }
 .tile.ok .v { color:var(--ok) } .tile.warn .v { color:var(--warn) } .tile.bad .v { color:var(--bad) }
 .tile.stale .v { color:var(--mute) }
+.tile.minor { padding:4px 8px; opacity:.85 } .tile.minor .v { font-size:14px } .tile.minor .s { font-size:11px }
 .strip { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:8px }
 .strip:empty { display:none }
 .mini { display:inline-flex; align-items:baseline; gap:6px; border:1px solid var(--line); border-radius:999px;
@@ -88,6 +90,32 @@ header .chip { font-size:11px; padding:1px 7px }
 #menu label { display:flex; align-items:center; gap:8px; padding:3px 4px; font-size:13px; cursor:pointer }
 #menu select { margin-left:auto; font:inherit; font-size:12px }
 #menu .foot { display:flex; justify-content:space-between; margin-top:6px; border-top:1px solid var(--line); padding-top:6px }
+/* Arrange mode: drag tiles and plots (mouse or touch); the page doesn't scroll under a finger on an item */
+#arrange-bar { display:none; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:10px; padding:6px 10px;
+               border:1px dashed var(--acc); border-radius:8px; color:var(--acc); font-size:13px }
+body.arranging #arrange-bar { display:flex }
+body.arranging .tile, body.arranging .plot { cursor:grab; touch-action:none; user-select:none; -webkit-user-select:none;
+               outline:1px dashed var(--line); outline-offset:-1px }
+body.arranging .plot canvas { touch-action:none; pointer-events:none }
+body.arranging .plot .btns { display:none }
+.tile .grip, .plot .grip { display:none; color:var(--mute); font-size:13px; margin-right:4px }
+body.arranging .grip { display:inline }
+.dragging { opacity:.55; outline:2px solid var(--acc) !important }
+#arrange.sel { background:var(--acc); color:#fff; border-color:var(--acc) }
+.chip.demo { color:var(--warn); border-color:var(--warn) }
+/* phones: two plots side by side, everything a bit tighter */
+@media (max-width: 640px) {
+  main { padding:8px } .card { padding:8px }
+  .plots { grid-template-columns:repeat(2, minmax(0, 1fr)); gap:6px }
+  .plot { padding:4px 5px 3px }
+  .plot .hd { flex-wrap:wrap; gap:0 4px }
+  .plot .hd .nm { flex-basis:100%; font-size:11px }
+  .plot .val { font-size:15px } .plot .val .u { font-size:10px }
+  .plot .hd .btns { margin-left:auto }
+  canvas { height:90px }
+  .status { grid-template-columns:repeat(2, minmax(0, 1fr)) }
+}
+#nodev { display:none; margin-top:10px }
 </style>
 </head>
 <body>
@@ -104,6 +132,8 @@ header .chip { font-size:11px; padding:1px 7px }
     <button data-s="60" class="sel">1 min</button><button data-s="300">5 min</button><button data-s="900">15 min</button>
   </span>
   <span class="menu-wrap"><button id="sig-btn">Signals ▾</button><div id="menu" hidden></div></span>
+  <button id="arrange" title="Drag tiles and plots into the order you want">Arrange</button>
+  <button id="example" title="Fake live data, to try the dashboard without the WiCAN">Example</button>
   <button class="primary" id="connect">Connect</button>
 </header>
 <main>
@@ -137,10 +167,13 @@ header .chip { font-size:11px; padding:1px 7px }
       closest to the chip's internal reference; motion wake fires when any axis moves more than the threshold from it.</p>
   </section>
   <section class="card" id="tab-battery">
+    <div id="arrange-bar">Drag tiles and plots to reorder them. The order is remembered in this browser.
+      <span class="spacer"></span><button id="arrange-reset">Default order</button><button class="primary" id="arrange-done">Done</button></div>
     <div class="status" id="status"></div>
     <div class="strip" id="strip"></div>
     <div class="plots" id="plots"></div>
-    <p id="empty">Click Connect and choose FEH-Logger. Needs Chrome or Edge (Web Bluetooth); on iPhone use the Bluefy browser.</p>
+    <div id="empty">Click Connect and choose FEH-Logger. Needs Chrome or Edge (Web Bluetooth); on iPhone use the Bluefy browser.
+      <div id="nodev">No FEH-Logger found? <button id="example2">Show example data</button> to try the dashboard.</div></div>
     <p class="note">Hover or drag across any plot to read every signal at that moment; otherwise each shows its latest value.
       Values arrive over BLE as snapshots (default 10 per second); the SD card log has every reading.</p>
   </section>
@@ -148,9 +181,9 @@ header .chip { font-size:11px; padding:1px 7px }
 <script>
 const $ = id => document.getElementById(id);
 const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
-const ORDER = ['RPM','VSS','HV_KW','HV_V','HV_A','SOC','ECT','LOAD','TP','VBAT_12V','DEL_MOD_V','DISCHRG_LMT','MAX_CHRG',
-               'MAX_TEMP','MIN_TEMP','AVG_TEMP','DELT_TEMP','MAX_SOC','MIN_SOC','AVG_SOC','DELT_SOC',
-               'EVAP_TEMP','R_LEAKP','R_LEAKN','BATPAC_STAT','HEV_VEHSTAT'];
+const ORDER = ['HV_V','HV_A','DEL_MOD_V','DISCHRG_LMT','MAX_CHRG','SOC','MIN_SOC','MAX_SOC','AVG_SOC','DELT_SOC',   // battery first
+               'HV_KW','HEV_VEHSTAT','BATPAC_STAT','RPM','VSS','ECT','LOAD','TP','VBAT_12V',
+               'MAX_TEMP','MIN_TEMP','AVG_TEMP','DELT_TEMP','EVAP_TEMP','R_LEAKP','R_LEAKN'];
 const LABEL = { HV_KW:'HV power (+ discharge)', HV_V:'Pack voltage', HV_A:'Pack current (+ discharge)', SOC:'State of charge',
   VBAT_12V:'12 V system', DEL_MOD_V:'Module ΔV', DISCHRG_LMT:'Discharge limit', MAX_CHRG:'Charge limit',
   BATPAC_STAT:'Pack status (0 = OK)', HEV_VEHSTAT:'HEV status (0 = normal)',
@@ -170,11 +203,21 @@ function fmt(v, unit) {
   return `${s} <span class="u">${unit || ''}</span>`;
 }
 
+/* axis label: enough decimals to tell min from max apart, no more (range 0 = a flat line) */
+function axisFmt(v, range) {
+  const a = Math.abs(v);
+  let d = range > 0 ? Math.max(0, Math.min(4, Math.ceil(-Math.log10(range)) + 1)) : (a >= 100 ? 0 : a >= 10 ? 1 : a >= 1 ? 2 : 3);
+  if (a >= 1000) d = Math.min(d, 0);
+  const s = v.toFixed(d);
+  return s === '-0' || /^-0\.0*$/.test(s) ? s.slice(1) : s;
+}
+
 function makePlot(name, unit, container, opts = {}) {
   const el = container || document.createElement('div');
   if (!container) {
     el.className = 'plot';
-    el.innerHTML = `<div class="hd"><span class="nm">${LABEL[name] || name}</span><span class="val">–</span>`
+    el.dataset.key = name;
+    el.innerHTML = `<div class="hd"><span class="nm"><span class="grip">⋮⋮</span>${LABEL[name] || name}</span><span class="val">–</span>`
       + `<span class="btns"><button class="icon" title="Minimize" data-act="min">–</button>`
       + `<button class="icon" title="Hide" data-act="hide">×</button></span></div><canvas></canvas>`;
     el.querySelector('[data-act=min]').onclick = () => setMode(name, 'min');
@@ -185,7 +228,8 @@ function makePlot(name, unit, container, opts = {}) {
               hlines: opts.hlines || HLINES[name] || [], marks: [], span: opts.span, updated: 0 };
   const setCursor = e => {
     const r = p.cv.getBoundingClientRect();
-    const x = ((e.touches ? e.touches[0].clientX : e.clientX) - r.left) / r.width;
+    const gut = p.gutter || 0;          // time starts after the y-label margin
+    const x = Math.max(0, Math.min(1, ((e.touches ? e.touches[0].clientX : e.clientX) - r.left - gut) / Math.max(1, r.width - gut)));
     const span = p.span || windowMs;
     cursorT = performance.now() - span + x * span;
     if (p.span) cursorT = null;          // the IMU plot keeps its own time base
@@ -215,24 +259,39 @@ function draw(p, now) {
   p.marks = p.marks.filter(m => m >= t0);
   let i0 = 0; while (i0 < p.pts.length && p.pts[i0][0] < t0) i0++;
   const vis = p.pts.slice(Math.max(0, i0 - 1));
-  let lo = Infinity, hi = -Infinity;
-  for (const q of vis) { lo = Math.min(lo, q[1]); hi = Math.max(hi, q[1]); }
-  for (const l of p.hlines) if (isFinite(lo) && l >= lo - (hi - lo) && l <= hi + (hi - lo) * 2 + 1) { lo = Math.min(lo, l); hi = Math.max(hi, l); }
-  if (!isFinite(lo)) { lo = 0; hi = 1; }
+  // the y axis is labeled with the lowest and highest value in view (the sample just before the window counts:
+  // it is what the line shows at the left edge)
+  let dmin = Infinity, dmax = -Infinity;
+  for (const q of vis) { if (q[1] < dmin) dmin = q[1]; if (q[1] > dmax) dmax = q[1]; }
+  const hasData = isFinite(dmin);
+  let lo = hasData ? dmin : 0, hi = hasData ? dmax : 1;
+  for (const l of p.hlines) if (hasData && l >= lo - (hi - lo) && l <= hi + (hi - lo) * 2 + 1) { lo = Math.min(lo, l); hi = Math.max(hi, l); }
   if (hi - lo < 1e-9) { const d = Math.abs(hi) * 0.01 || 0.5; hi += d; lo -= d; }
   const pad = (hi - lo) * 0.08; lo -= pad; hi += pad;
-  const X = t => (t - t0) / span * w, Y = v => h - 4 - (v - lo) / (hi - lo) * (h - 8);
 
-  g.strokeStyle = css('--grid'); g.fillStyle = css('--mute'); g.font = '10px system-ui'; g.lineWidth = 1;
-  for (let k = 0; k <= 3; k++) {
-    const v = lo + (hi - lo) * k / 3, y = Y(v);
-    g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke();
-    const d = hi - lo; g.fillText(d < 0.1 ? v.toFixed(3) : d < 5 ? v.toFixed(2) : d < 50 ? v.toFixed(1) : v.toFixed(0), 2, y - 2);
+  // labels sit in their own left margin, sized to the wider one, so the line never covers them
+  g.font = '10px system-ui';
+  const flat = hasData && dmax - dmin < 1e-9;
+  const lab = hasData ? (flat ? [axisFmt(dmax, 0)] : [axisFmt(dmax, dmax - dmin), axisFmt(dmin, dmax - dmin)]) : [];
+  const gut = lab.length ? Math.min(Math.ceil(Math.max(...lab.map(s => g.measureText(s).width))) + 6, Math.floor(w * 0.4)) : 0;
+  p.gutter = gut;
+  const pw = Math.max(1, w - gut);
+  const X = t => gut + (t - t0) / span * pw, Y = v => h - 4 - (v - lo) / (hi - lo) * (h - 8);
+
+  g.strokeStyle = css('--grid'); g.lineWidth = 1;
+  if (hasData) for (const v of flat ? [dmax] : [dmax, dmin]) { const y = Math.round(Y(v)) + .5; g.beginPath(); g.moveTo(gut, y); g.lineTo(w, y); g.stroke(); }
+  g.fillStyle = css('--mute'); g.textAlign = 'right';
+  if (flat) { g.textBaseline = 'middle'; g.fillText(lab[0], gut - 4, Y(dmax)); }
+  else if (hasData) {
+    g.textBaseline = 'top'; g.fillText(lab[0], gut - 4, Math.max(1, Y(dmax) - 5));            // max: top, never above the edge
+    g.textBaseline = 'bottom'; g.fillText(lab[1], gut - 4, Math.min(h - 1, Y(dmin) + 5));     // min: bottom, never below it
   }
+  g.textAlign = 'left'; g.textBaseline = 'alphabetic';
+  g.save(); g.beginPath(); g.rect(gut, 0, pw, h); g.clip();      // nothing below draws into the label margin
   g.strokeStyle = css('--warn');
   for (const m of p.marks) { g.beginPath(); g.moveTo(X(m), 0); g.lineTo(X(m), h); g.stroke(); }
   g.strokeStyle = css('--bad'); g.setLineDash([4, 4]);
-  for (const l of p.hlines) { if (l < lo || l > hi) continue; g.beginPath(); g.moveTo(0, Y(l)); g.lineTo(w, Y(l)); g.stroke(); }
+  for (const l of p.hlines) { if (l < lo || l > hi) continue; g.beginPath(); g.moveTo(gut, Y(l)); g.lineTo(w, Y(l)); g.stroke(); }
   g.setLineDash([]);
   g.strokeStyle = css('--acc'); g.lineWidth = 1.5; g.beginPath();
   vis.forEach((q, k) => k ? g.lineTo(X(q[0]), Y(q[1])) : g.moveTo(X(q[0]), Y(q[1])));
@@ -247,6 +306,7 @@ function draw(p, now) {
   } else {
     v = p.pts.length ? p.pts[p.pts.length - 1][1] : null;
   }
+  g.restore();
   p.el.classList.toggle('hover', hover);
   p.el.classList.toggle('stale', !hover && now - p.updated > 3000);
   if (p.valEl && !p.span) p.valEl.innerHTML = fmt(v, p.unit) + (hover ? ` <span class="u">${((now - cursorT) / 1000).toFixed(1)} s ago</span>` : '');
@@ -434,7 +494,7 @@ function ensurePlots() {
   const names = sigs.map(s => s[0]);
   if (names.includes('HV_V') && names.includes('HV_A')) names.unshift('HV_KW');
   const units = Object.fromEntries(sigs.map(s => [s[0], s[1]])); units.HV_KW = 'kW';
-  names.sort((a, b) => (ORDER.indexOf(a) + 1 || 999) - (ORDER.indexOf(b) + 1 || 999) || a.localeCompare(b));
+  sortByOrder(names, loadOrder('plots'), ORDER);
   for (const n of names) if (!plots[n]) plots[n] = makePlot(n, units[n]);
   for (const n of names) $('plots').appendChild(plots[n].el);
   $('empty').style.display = 'none';
@@ -471,8 +531,25 @@ function updateStatus(now) {
   const f = c => (c * 9 / 5 + 32).toFixed(0);
   const rpm = get('RPM'), vss = get('VSS'), amps = get('HV_A'), volts = get('HV_V'), soc = get('SOC');
   const tiles = [];
-  const tile = (k, v, s, cls) => tiles.push(`<div class="tile ${v == null ? 'stale' : cls || ''}"><div class="k">${k}</div>` +
-    `<div class="v">${v == null ? '–' : v}</div><div class="s">${s || '&nbsp;'}</div></div>`);
+  let minor = false;                                       // tiles after the battery group are drawn smaller
+  const tile = (k, v, s, cls) => tiles.push({ key: k, html: `<div class="tile ${minor ? 'minor ' : ''}${v == null ? 'stale' : cls || ''}" data-key="${k}">` +
+    `<div class="k"><span class="grip">⋮⋮</span>${k}</div><div class="v">${v == null ? '–' : v}</div><div class="s">${s || '&nbsp;'}</div></div>` });
+  /* battery first. Colors use the logger's trigger levels (config.json): module ΔV > 0.5 V, discharge limit < 20 kW */
+  if (has('HV_V')) tile('Pack voltage', volts == null ? null : `${volts.toFixed(1)} V`,
+                        volts != null && amps != null ? `${(volts * amps / 1000).toFixed(1)} kW` : '');
+  if (has('HV_A')) tile('Pack current', amps == null ? null : `${amps.toFixed(1)} A`,
+                        amps == null ? '' : amps > 0.5 ? 'discharging' : amps < -0.5 ? 'charging' : 'idle');
+  if (has('DEL_MOD_V')) { const d = get('DEL_MOD_V');
+    tile('Module ΔV', d == null ? null : `${d.toFixed(2)} V`, 'spread between modules', d == null ? '' : d > 1.5 ? 'bad' : d > 0.5 ? 'warn' : 'ok'); }
+  if (has('DISCHRG_LMT')) { const w = get('DISCHRG_LMT');
+    tile('Discharge limit', w == null ? null : `${(w / 1000).toFixed(1)} kW`, w === 0 ? 'pack can’t discharge' : 'allowed by BECM',
+         w == null ? '' : w === 0 ? 'bad' : w < 20000 ? 'warn' : 'ok'); }
+  if (has('MAX_CHRG')) { const w = get('MAX_CHRG');
+    tile('Charge limit', w == null ? null : `${(w / 1000).toFixed(1)} kW`, w === 0 ? 'pack can’t charge' : 'allowed by BECM', w === 0 ? 'warn' : ''); }
+  if (has('SOC')) { const lo = get('MIN_SOC'), avg = get('AVG_SOC'), hi = get('MAX_SOC'), p = x => x == null ? '–' : x.toFixed(0);
+    tile('State of charge', soc == null ? null : `${soc.toFixed(1)} %`,
+         (has('MIN_SOC') ? `min ${p(lo)} · avg ${p(avg)} · max ${p(hi)}` : ''), soc == null ? '' : soc < 10 ? 'bad' : soc < 20 ? 'warn' : ''); }
+  minor = true;
   if (has('RPM')) tile('Engine', rpm == null ? null : rpm > 300 ? 'running' : 'off',
                        rpm == null ? '' : `${rpm.toFixed(0)} rpm`, rpm > 300 ? 'ok' : '');
   let mode = null;
@@ -487,21 +564,88 @@ function updateStatus(now) {
   if (has('VSS')) { const v = get('VSS'); tile('Speed', v == null ? null : `${v.toFixed(0)} km/h`, v == null ? '' : `${(v / 1.609).toFixed(0)} mph`); }
   if (has('ECT')) { const t = get('ECT'); tile('Coolant', t == null ? null : `${t.toFixed(0)} °C`, t == null ? '' : `${f(t)} °F`,
                                                 t != null && t > 110 ? 'bad' : t != null && t > 100 ? 'warn' : ''); }
-  if (has('SOC')) tile('HV battery', soc == null ? null : `${soc.toFixed(1)} %`,
-                       volts != null && amps != null ? `${(volts * amps / 1000).toFixed(1)} kW · ${volts.toFixed(0)} V` : '');
   if (has('AVG_TEMP')) { const t = get('AVG_TEMP'); tile('Battery temp', t == null ? null : `${t.toFixed(0)} °C`, t == null ? '' : `${f(t)} °F`); }
   if (has('HEV_VEHSTAT')) { const s = get('HEV_VEHSTAT'); tile('HEV status', s == null ? null : s === 0 ? 'normal' : `code ${s}`, '0 = normal', s === 0 ? 'ok' : 'warn'); }
   if (has('BATPAC_STAT')) { const s = get('BATPAC_STAT'); tile('Pack status', s == null ? null : s === 0 ? 'OK' : `code ${s}`, '0 = pack OK', s === 0 ? 'ok' : 'warn'); }
   if (has('AAT')) { const t = get('AAT'); tile('Outside', t == null ? null : `${t.toFixed(0)} °C`, t == null ? '' : `${f(t)} °F`); }
-  $('status').innerHTML = tiles.join('');
+  if (dragItem && dragItem.parentNode === $('status')) return;      // don't redraw tiles under a drag
+  const keys = sortByOrder(tiles.map(t => t.key), loadOrder('tiles'), tiles.map(t => t.key));
+  const html = Object.fromEntries(tiles.map(t => [t.key, t.html]));
+  $('status').innerHTML = keys.map(k => html[k]).join('');
 }
+
+/* ---- order of tiles and plots: Arrange mode, saved per browser ---- */
+function loadOrder(kind) { try { const o = JSON.parse(localStorage.getItem('feh.order.' + kind)); return Array.isArray(o) ? o : []; } catch (e) { return []; } }
+function saveOrder(kind, order) { try { if (order) localStorage.setItem('feh.order.' + kind, JSON.stringify(order)); else localStorage.removeItem('feh.order.' + kind); } catch (e) {} }
+/* sort names in place: saved order first, then the default order, then by name */
+function sortByOrder(names, saved, dflt) {
+  const r = n => { const i = saved.indexOf(n); if (i >= 0) return i; const j = dflt.indexOf(n); return 10000 + (j < 0 ? 999 : j); };
+  return names.sort((a, b) => r(a) - r(b) || a.localeCompare(b));
+}
+function rememberOrder(kind, box) {
+  const here = [...box.children].map(e => e.dataset.key).filter(Boolean), set = new Set(here);
+  saveOrder(kind, here.concat(loadOrder(kind).filter(n => !set.has(n))));   // keep places of items not shown now
+}
+let dragItem = null;
+function setArranging(on) {
+  document.body.classList.toggle('arranging', on);
+  $('arrange').classList.toggle('sel', on);
+  if (on) { for (const b of document.querySelectorAll('#tabs button')) if (b.dataset.tab === 'battery') b.click(); }
+}
+$('arrange').onclick = () => setArranging(!document.body.classList.contains('arranging'));
+$('arrange-done').onclick = () => setArranging(false);
+$('arrange-reset').onclick = () => {
+  saveOrder('tiles', null); saveOrder('plots', null);
+  const names = Object.keys(plots); sortByOrder(names, [], ORDER);
+  for (const n of names) $('plots').appendChild(plots[n].el);
+  updateStatus(performance.now());
+};
+/* Pointer events cover mouse, touch and pen. Dragging moves the item live; it drops where it is. */
+document.addEventListener('pointerdown', e => {
+  if (!document.body.classList.contains('arranging')) return;
+  const it = e.target.closest('#status .tile, #plots .plot');
+  if (!it) return;
+  e.preventDefault();
+  dragItem = it; it.classList.add('dragging');
+  try { it.setPointerCapture(e.pointerId); } catch (err) {}
+});
+document.addEventListener('pointermove', e => {
+  if (!dragItem) return;
+  e.preventDefault();
+  if (e.clientY < 50) scrollBy(0, -12); else if (e.clientY > innerHeight - 50) scrollBy(0, 12);   // scroll while dragging
+  const box = dragItem.parentNode;
+  const over = [...box.children].find(c => {
+    if (c === dragItem || c.style.display === 'none') return false;
+    const r = c.getBoundingClientRect();
+    return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+  });
+  if (!over) return;
+  const r = over.getBoundingClientRect();
+  // grid in reading order: the left half of an item (or its top half, in a one-column layout) means "before it"
+  const oneCol = r.width > box.clientWidth * 0.7;
+  const before = oneCol ? e.clientY < r.top + r.height / 2 : e.clientX < r.left + r.width / 2;
+  box.insertBefore(dragItem, before ? over : over.nextSibling);
+});
+const endDrag = () => {
+  if (!dragItem) return;
+  const box = dragItem.parentNode;
+  dragItem.classList.remove('dragging'); dragItem = null;
+  rememberOrder(box.id === 'status' ? 'tiles' : 'plots', box);
+};
+document.addEventListener('pointerup', endDrag);
+document.addEventListener('pointercancel', endDrag);
 
 async function connect() {
   try {
+    if (!navigator.bluetooth) throw new Error('no Web Bluetooth in this browser');
     device = await navigator.bluetooth.requestDevice({ filters: [{ services: [SVC] }] });
+    stopDemo();
     device.addEventListener('gattserverdisconnected', () => { chip('c-link', 'disconnected', 'off'); setTimeout(reconnect, 1000); });
     await reconnect();
-  } catch (e) { chip('c-link', e.message.slice(0, 40), 'off'); }
+  } catch (e) {
+    chip('c-link', e.message.slice(0, 40), 'off');
+    if (!demoTimer) $('nodev').style.display = 'block';      // nothing found or chooser closed: offer example data
+  }
 }
 
 async function reconnect() {
@@ -536,6 +680,56 @@ async function reconnect() {
   }
 }
 
+/* ---- Example: made-up live data on a 3-minute drive loop, through the same path as BLE notifications ---- */
+const DEMO_SIGS = [['VBAT_12V','V'],['HV_V','V'],['HV_A','A'],['DEL_MOD_V','V'],['DISCHRG_LMT','W'],['MAX_CHRG','W'],
+  ['SOC','%'],['BATPAC_STAT',''],['HEV_VEHSTAT',''],['MAX_SOC','%'],['MIN_SOC','%'],['AVG_SOC','%'],['DELT_SOC','%'],
+  ['AVG_TEMP','C'],['AAT','C'],['ECT','C'],['RPM','rpm'],['VSS','km/h'],['LOAD','%'],['TP','%']].map(([n, u]) => [n, u, 100]);
+let demoTimer = null;
+function demoValues(t) {
+  const c = t % 180, lerp = (a, b, x) => a + (b - a) * Math.min(1, Math.max(0, x)), n = s => (Math.random() - 0.5) * s;
+  let rpm = 0, vss = 0, amps = 0;
+  if (c < 20) { }                                                                      // stopped, engine off
+  else if (c < 25) { rpm = lerp(0, 1300, (c - 20) / 2); amps = 28; }                  // engine start
+  else if (c < 60) { vss = lerp(0, 65, (c - 25) / 35); rpm = 1500 + vss * 15; amps = 38; } // accelerate with assist
+  else if (c < 100) { vss = 65; rpm = 1800; amps = -12; }                             // cruise, charging
+  else if (c < 120) { vss = lerp(65, 0, (c - 100) / 20); amps = -42; }                // regen braking
+  else if (c < 150) { vss = 18; amps = 24; }                                          // electric
+  amps += n(3); rpm = rpm ? rpm + n(40) : 0; vss = Math.max(0, vss + n(0.6));
+  demoSoc = Math.min(70, Math.max(35, demoSoc - amps * 0.1 / 3600 / 5.5 * 100 * 4));  // 5.5 Ah pack, sped up 4x
+  const v = 330 - 0.32 * amps + n(0.6), ect = Math.min(88, 40 + t * 0.4);
+  return { VBAT_12V: rpm ? 14.1 + n(0.05) : 13.6 + n(0.05), HV_V: v, HV_A: amps, DEL_MOD_V: 0.12 + Math.abs(amps) * 0.006 + n(0.02),
+    DISCHRG_LMT: 34000, MAX_CHRG: 25000, SOC: demoSoc, BATPAC_STAT: 0, HEV_VEHSTAT: 0, MAX_SOC: demoSoc + 33,
+    MIN_SOC: demoSoc, AVG_SOC: demoSoc + 19, DELT_SOC: 33, AVG_TEMP: 24, AAT: 12, ECT: ect, RPM: rpm, VSS: vss,
+    LOAD: rpm ? 35 + amps * 0.4 : 0, TP: rpm ? 10 + vss * 0.2 : 0 };
+}
+let demoSoc = 52;
+function startDemo() {
+  if (demoTimer) return;
+  if (device && device.gatt && device.gatt.connected) return;
+  sigs = DEMO_SIGS; last = {};
+  for (const k in plots) plots[k].pts = [];
+  chip('c-link', 'example data (not the car)', 'demo'); chip('c-bus', 'bus awake (example)', 'demo'); chip('c-file', 'example');
+  $('fw-run').textContent = 'example'; $('fw-other').textContent = '–'; $('fw-file').textContent = '–';
+  showWake({ reset: 'example' }, null);
+  renderDtc({ t: 1, scanning: false, mods: [['PCM', '7E0', 'KWP', '', []], ['BCM', '745', 'KWP', '', [['P0A7D', -1, 0x20]]]] });
+  ensurePlots(); $('nodev').style.display = 'none';
+  const t0 = performance.now();
+  demoTimer = setInterval(() => {
+    const vals = demoValues((performance.now() - t0) / 1000);
+    const dv = new DataView(new ArrayBuffer(8 + 4 * sigs.length));
+    dv.setUint8(0, 1); dv.setUint8(1, 1); dv.setUint8(2, 0); dv.setUint8(3, sigs.length);
+    sigs.forEach((s, k) => dv.setFloat32(8 + 4 * k, vals[s[0]], true));
+    onData({ target: { value: dv } });
+  }, 100);
+}
+function stopDemo() {
+  if (!demoTimer) return;
+  clearInterval(demoTimer); demoTimer = null; last = {};
+  for (const k in plots) plots[k].pts = [];
+}
+$('example').onclick = startDemo;
+$('example2').onclick = startDemo;
+
 $('connect').onclick = connect;
 $('dtc-refresh').onclick = () => refreshDtc().catch(e => $('dtc-when').textContent = 'refresh failed');
 for (const b of document.querySelectorAll('#tabs button')) b.onclick = () => {
@@ -549,7 +743,7 @@ $('other').onclick = async () => {
   await ctrl.writeValue(new Uint8Array([1]));
   chip('c-link', 'rebooting to the other firmware', 'off');
 };
-if (!navigator.bluetooth) chip('c-link', 'no Web Bluetooth in this browser', 'off');
+if (!navigator.bluetooth) { chip('c-link', 'no Web Bluetooth in this browser', 'off'); $('nodev').style.display = 'block'; }
 for (const b of document.querySelectorAll('#win button')) b.onclick = () => {
   windowMs = +b.dataset.s * 1000;
   for (const x of document.querySelectorAll('#win button')) x.classList.toggle('sel', x === b);
