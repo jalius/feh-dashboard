@@ -116,6 +116,32 @@ body.arranging .grip { display:inline }
   .status { grid-template-columns:repeat(2, minmax(0, 1fr)) }
 }
 #nodev { display:none; margin-top:10px }
+/* phones held upright: digits sized to fill their tile, so the numbers read at a glance. Fast-changing tiles get the
+ * largest digits, the slow ones (.minor) sit three across. cqw = 1 % of the tile's own width. */
+@media (max-width: 640px) and (orientation: portrait) {
+  header { position:static; padding:6px 8px; gap:6px }        /* scrolls away: the tiles get the whole screen */
+  header h1, #c-file, .spacer { display:none }                /* the run file is also in the Tools tab */
+  header button { padding:4px 9px; font-size:13px }
+  header .chip { max-width:60vw; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+  main { padding:4px }
+  #tab-battery { padding:0; border:0; background:none }
+  .status { grid-template-columns:repeat(6, minmax(0, 1fr)); gap:4px }
+  .tile, .tile.minor { container-type:inline-size; grid-column:span 3; padding:4px 7px 5px; opacity:1; min-width:0; overflow:hidden }
+  .tile.minor { grid-column:span 2 }
+  .tile .k, .tile .s, .tile.minor .s { font-size:11px; line-height:1.2; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+  .tile .v, .tile.minor .v { font-size:27cqw; line-height:1.02; font-weight:700; letter-spacing:-.035em; white-space:nowrap }
+  .tile .v .u { font-size:.42em; font-weight:600; letter-spacing:0; color:var(--mute) }
+  .tile:is([data-key="Pack voltage"], [data-key="Pack current"]) .v { font-size:30cqw }
+  .tile:is([data-key="Pack voltage"], [data-key="Pack current"]) .v .u { font-size:.32em }
+  /* tiles that show words */
+  .tile.minor:is([data-key="Engine"], [data-key="HEV status"], [data-key="Pack status"]) .v { font-size:19cqw; line-height:1.45 }
+  .tile.minor[data-key="Drive mode"] .v { font-size:12.4cqw; line-height:2.2 }
+  .tile[data-key="Drive mode"] .s { visibility:hidden }
+  .tile[data-key="Start-up"] { grid-column:1/-1; display:grid; grid-template-columns:auto 1fr; column-gap:10px; align-items:center }
+  .tile[data-key="Start-up"] .k { grid-column:1/-1 }
+  .tile[data-key="Start-up"] .v { font-size:28px; line-height:1.15 }
+  .tile[data-key="Start-up"] .s { font-size:12px; white-space:normal }
+}
 </style>
 </head>
 <body>
@@ -669,7 +695,7 @@ function updateStatus(now) {
   const tiles = [];
   let minor = false;                                       // tiles after the battery group are drawn smaller
   const tile = (k, v, s, cls) => tiles.push({ key: k, html: `<div class="tile ${minor ? 'minor ' : ''}${v == null ? 'stale' : cls || ''}" data-key="${k}">` +
-    `<div class="k"><span class="grip">⋮⋮</span>${k}</div><div class="v">${v == null ? '–' : v}</div><div class="s">${s || '&nbsp;'}</div></div>` });
+    `<div class="k"><span class="grip">⋮⋮</span>${k}</div><div class="v">${v == null ? '–' : String(v).replace(/^(-?[\d.]+) (.+)$/, '$1<span class="u"> $2</span>')}</div><div class="s">${s || '&nbsp;'}</div></div>` });
   const rt = readyTile(now);
   if (rt) tile('Start-up', rt[0], rt[1], rt[2]);
   /* battery first. Colors use the logger's trigger levels (config.json): module ΔV > 0.5 V, discharge limit < 20 kW */
@@ -679,14 +705,14 @@ function updateStatus(now) {
                         amps == null ? '' : amps > 0.5 ? 'discharging' : amps < -0.5 ? 'charging' : 'idle');
   if (has('DEL_MOD_V')) { const d = get('DEL_MOD_V');
     tile('Module ΔV', d == null ? null : `${d.toFixed(2)} V`, 'spread between modules', d == null ? '' : d > 1.5 ? 'bad' : d > 0.5 ? 'warn' : 'ok'); }
+  if (has('SOC')) { const lo = get('MIN_SOC'), avg = get('AVG_SOC'), hi = get('MAX_SOC'), p = x => x == null ? '–' : x.toFixed(0);
+    tile('State of charge', soc == null ? null : `${soc.toFixed(1)} %`,
+         (has('MIN_SOC') ? `min ${p(lo)} · avg ${p(avg)} · max ${p(hi)}` : ''), soc == null ? '' : soc < 10 ? 'bad' : soc < 20 ? 'warn' : ''); }
   if (has('DISCHRG_LMT')) { const w = get('DISCHRG_LMT');
     tile('Discharge limit', w == null ? null : `${(w / 1000).toFixed(1)} kW`, w === 0 ? 'pack can’t discharge' : 'allowed by BECM',
          w == null ? '' : w === 0 ? 'bad' : w < 20000 ? 'warn' : 'ok'); }
   if (has('MAX_CHRG')) { const w = get('MAX_CHRG');
     tile('Charge limit', w == null ? null : `${(w / 1000).toFixed(1)} kW`, w === 0 ? 'pack can’t charge' : 'allowed by BECM', w === 0 ? 'warn' : ''); }
-  if (has('SOC')) { const lo = get('MIN_SOC'), avg = get('AVG_SOC'), hi = get('MAX_SOC'), p = x => x == null ? '–' : x.toFixed(0);
-    tile('State of charge', soc == null ? null : `${soc.toFixed(1)} %`,
-         (has('MIN_SOC') ? `min ${p(lo)} · avg ${p(avg)} · max ${p(hi)}` : ''), soc == null ? '' : soc < 10 ? 'bad' : soc < 20 ? 'warn' : ''); }
   minor = true;
   if (has('RPM')) tile('Engine', rpm == null ? null : rpm > 300 ? 'running' : 'off',
                        rpm == null ? '' : `${rpm.toFixed(0)} rpm`, rpm > 300 ? 'ok' : '');
