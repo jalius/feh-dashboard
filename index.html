@@ -126,16 +126,16 @@ body.arranging .grip { display:inline }
 @media (max-width: 640px) and (orientation: portrait) {
   header { position:static; padding:6px 8px; gap:6px }        /* scrolls away: the tiles get the whole screen */
   header h1, #c-file, .spacer { display:none }                /* the run file is also in the Tools tab */
-  header button, header .seg button { padding:5px 9px; font-size:13px }
+  header button, header .seg button { padding:5px 6px; font-size:13px }
   header .seg { margin:0; flex:none } header .menu-wrap, #arrange, #connect { flex:none; margin:0 }
-  /* two rows: what you're looking at and the connection, then the plot controls */
-  #tabs { order:1 } #c-link { order:2; flex:1 1 0; text-align:center } #connect { order:3 }
+  /* two rows: what to look at, then the connection with its two status labels beside Connect */
+  #tabs { order:1 } #win { order:2 } #arrange { order:3 }
   header::before { content:""; order:4; flex:0 0 100%; margin-top:-6px }
-  #win { order:5 } header .menu-wrap { order:6 } #arrange { order:7 } #c-hist, #c-bus { order:8; flex:1 1 0; text-align:center }
-  header:has(#c-hist:not([hidden])) #c-bus { display:none }    /* loading history: takes the bus chip's place */
-  header .chip { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
-  header.full #c-link { order:10; flex:0 0 100%; white-space:normal; border-radius:8px }   /* tap the chip: the whole message */
-  header.full #connect { margin-left:auto }
+  header .menu-wrap { order:5; margin-right:auto } #c-link { order:6; flex:1 1 0; max-width:max-content } #c-bus, #c-hist { order:7; flex-shrink:0 } #connect { order:8 }
+  header:has(#c-hist:not([hidden])) #c-bus { display:none }    /* loading history: takes the bus label's place */
+  header .chip { flex:0 1 auto; font-size:10.5px; padding:1px 6px; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+  header.full #c-link { order:10; flex:0 0 100%; max-width:none; white-space:normal; border-radius:8px }   /* tap the chip: the whole message */
+  @media (max-width: 370px) { header button, header .seg button { padding:5px 4px } }
   main { padding:4px }
   #tab-battery { padding:0; border:0; background:none }
   .status { grid-template-columns:repeat(6, minmax(0, 1fr)); gap:4px }
@@ -463,9 +463,7 @@ async function refreshDtc() {
 }
 let device = null, sigs = [], last = {};
 
-let wake = null;                           // the logger's own account of its last sleep
 function showWake(w, crash) {
-  wake = w;
   const rows = [['Reset reason', (w && w.reset) || '?']];
   if (crash) rows.push(['Previous crash', crash.replace(/ \| /g, '\n')]);
   if (!w || !w.ref) {
@@ -765,15 +763,14 @@ function driveStep(now) {
     try { localStorage.setItem(DRIVE_KEY, JSON.stringify({ start: d.start, sure: d.sure, seen: wall, prev: d.same ? d.same.prev : d.prev ? d.prev.seen : null })); } catch (e) {}
   }
 }
-/* how long the car stood before this start (counting while it still stands): [ms, end of the last drive or null, at least?] */
+/* how long the car stood before this start (counting while it still stands): [ms, end of the last drive], or null when this browser hasn't seen an earlier drive */
 function parked(now) {
   const d = drive, cur = RD && d.rd === RD;
   if (demoTimer || devOff == null) return null;
   const on = cur && d.start != null, p = cur ? d.prev : loadDrive();
   const until = !on ? Date.now() : d.sure ? d.start : Math.min(d.start, d.boot);      // crank not seen: the logger woke just before it
   const end = on ? (d.same ? d.same.prev : p && p.seen) : p && (cur && until - p.seen < 60000 ? p.prev : p.seen);
-  if (end && until > end) return [until - end, end, false];
-  if (wake && wake.ref && wake.asleep_s > 0 && !(on && d.same)) return [Math.max(0, until - d.boot) + wake.asleep_s * 1000, null, true];
+  if (end && until > end) return [until - end, end];
   return null;
 }
 const mmss = ms => { const t = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60, x = String(t % 60).padStart(2, '0'); return h ? `${h}:${String(m).padStart(2, '0')}:${x}` : `${m}:${x}`; };
@@ -834,7 +831,7 @@ function updateStatus(now) {
   }
   if (has('RPM')) tile('Drive mode', mode);
   const pk = parked(now);
-  tile('Parked for', pk ? span(pk[0]) + (pk[2] ? '+' : '') : null, !pk ? 'no earlier drive seen' : pk[2] ? 'logger asleep' :
+  tile('Parked for', pk ? span(pk[0]) : null, !pk ? 'no earlier drive seen' :
     'since ' + new Date(pk[1]).toLocaleString([], { ...(pk[0] > 72e6 ? { weekday: 'short' } : {}), hour: 'numeric', minute: '2-digit' }));
   if (dragItem && dragItem.parentNode === $('status')) return;      // don't redraw tiles under a drag
   const dflt = tiles.map(t => t.key), saved = loadOrder('tiles');
@@ -1080,7 +1077,7 @@ function startDemo() {
   if (device && device.gatt && device.gatt.connected) return;
   sigs = DEMO_SIGS; last = {}; ext = null;
   for (const k in plots) plots[k].pts = [];
-  chip('c-link', 'example data (not the car)', 'demo'); chip('c-bus', 'bus awake (example)', 'demo'); chip('c-file', 'example');
+  chip('c-link', 'example data (not the car)', 'demo'); chip('c-bus', 'bus awake', 'demo'); chip('c-file', 'example');
   $('fw-run').textContent = 'example'; $('fw-other').textContent = '–'; $('fw-file').textContent = '–';
   showWake({ reset: 'example' }, null);
   renderDtc({ t: 1, scanning: false, mods: [['PCM', '7E0', 'KWP', '', []], ['BCM', '745', 'KWP', '', [['P0A7D', -1, 0x20]]]] });
