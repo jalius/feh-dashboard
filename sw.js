@@ -2,7 +2,7 @@
  * reload; with no signal (or none within WAIT_MS) the saved copy opens instead. Only the files below are handled:
  * everything else on the site goes straight to the network. If index.html ever loads another file, add it here. */
 const CACHE = 'feh-live-1', WAIT_MS = 2500;
-const FILES = ['index.html', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
+const FILES = ['index.html', 'readiness.js', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 const at = f => new URL(f, self.registration.scope).href;
 
 self.addEventListener('install', e => {

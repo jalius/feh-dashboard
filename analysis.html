@@ -117,8 +117,8 @@ const CFG = {
   gap_s: 2,            // pack samples further apart than this are missing data, not integrated
   cycle_gap_s: 30,     // a hole this long is always a new key-on (a shorter one is, if the battery module restarted)
   join_s: 120,         // two files this close, where the second begins mid-drive, are one run
-  rpm_on: 300, rpm_off: 50,                  // same as RT in index.html
-  crank_pre_s: 2, crank_post_s: 3,           // crank window around engine start: same as RT in index.html
+  rpm_on: 300, rpm_off: 50,                  // same as RT in readiness.js
+  crank_pre_s: 2, crank_post_s: 3,           // crank window around engine start: same as RT in readiness.js
   rest_a: 2,           // below this the pack counts as unloaded
   est_a: 12,           // runs with no RPM: the first discharge above this is taken as the crank
   est_hold_s: 0.2,     // ... if it lasts this long (contactors closing give a shorter spike)
@@ -322,7 +322,7 @@ function findStart(f, a, b, fresh) {
   return r;
 }
 
-/* What the live dashboard's Start-up tile would have said at this start: the same rules (readiness.js), fed the log
+/* What the live dashboard's Start-up tile would have said at this start: the same code (readiness.js), fed the log
  * as if it were live. Times are seconds after the crank. gentle / ready = when it first said drive gently / ready (null = never), low / soc = the
  * last moment the voltage was low for the load / SOC was still too low, seen = how long the log lets us follow it. */
 function tileReplay(f, a, b, start) {
@@ -703,7 +703,7 @@ function tileRows(s) {                                      // the live Start-up
   const w = s.tile; if (!w) return '';
   const said = w.shut === 0 ? '<span class="bad">Stop, still shut down from the last attempt</span>' : w.shut != null ? `<span class="bad">Stop, shut down after ${dur(w.shut)}</span>` : w.level === 'ok' ? 'Ready straight away' : `${w.gentle == null ? '' : `Drive gently after ${dur(w.gentle)}, `}${w.ready != null ? `${w.gentle == null ? 'R' : 'r'}eady after ${dur(w.ready)}` : `not ready yet when the log ended, ${dur(w.seen)} in`}`;
   const early = s.moved == null || w.level === 'ok' ? '' : (w.gentle == null ? s.moved < w.seen || w.shut != null : s.moved < w.gentle) ? 'while it said wait' : w.ready == null || s.moved < w.ready ? 'while it said drive gently' : '';
-  return kv('<span title="Replayed with the same rules as the live dashboard. Times count from the engine start.">Start-up tile</span>', said, 'sep') + (w.why.length ? kv('It would have warned about', esc(w.why.join(', '))) : '') + (w.held ? kv('Waited longest for', HELD[w.held]) : '') +
+  return kv('<span title="Replayed with the same code as the live dashboard. Times count from the engine start.">Start-up tile</span>', said, 'sep') + (w.why.length ? kv('It would have warned about', esc(w.why.join(', '))) : '') + (w.held ? kv('Waited longest for', HELD[w.held]) : '') +
     (s.moved == null ? '' : kv('You moved off after', dur(s.moved) + (early ? ` <span class="${early.endsWith('wait') ? 'warn' : 'mute'}">${early}</span>` : '')));
 }
 function cardStart(r) {

@@ -1,4 +1,4 @@
-/* Start-up readiness: is the pack fit to drive off yet? The same rules as the live tile in index.html (keep the two in step).
+/* Start-up readiness: is the pack fit to drive off yet?
  * Watches the engine crank right after key-on: the pack's voltage dip, volts lost per amp (sag), module spread; plus
  * key-on SOC, weakest module and resting voltage. The discharge limit is left out on purpose: a low one is the car protecting
  * the pack, and before the Dec 1 shutdown it still read 32 kW. After a warning:
@@ -7,8 +7,8 @@
  * Low for the load: under 285 V after adding back 0.6 V per amp drawn, about this pack's normal sag.
  * A hybrid shutdown (HEV_VEHSTAT 3) ends it until the next key-on.
  *
- * Used by analysis.html (what the tile would have said at each recorded start). Everything lives inside makeReadiness():
- * the page sends that function's own text to its workers, so it must not use anything outside itself.
+ * Shared by index.html (live tile) and analysis.html (what the tile would have said at each recorded start). Everything lives inside makeReadiness():
+ * the analysis page sends that function's own text to its workers, so it must not use anything outside itself.
  *   v(name)   latest value of a signal, or null          now   milliseconds, any origin
  *   pts(name) back-filled history as [[ms, value], ...]  awake is the car on? */
 function makeReadiness() {
@@ -116,5 +116,5 @@ function fromHistory(pts, now, v, awake) {
   step(now, v, awake);                             // let the clear rules run on the current values
 }
 
-return { RT, step, fromHistory, state: () => RD };
+return { RT, step, fromHistory, clear: () => { RD = null; }, state: () => RD };
 }
