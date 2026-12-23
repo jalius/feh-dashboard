@@ -1,0 +1,982 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FEH Analysis</title>
+<style>
+:root { color-scheme:light; --bg:#f6f7f9; --card:#fff; --ink:#1b1f24; --mute:#5f6771; --line:#d9dde3; --acc:#2563eb; --sel:#e8effd;
+        --warn:#b45309; --bad:#dc2626; --ok:#15803d; --grid:#eceef1; --s1:#257de0; --s2:#f47230; --s3:#00b894; --s4:#6a4ce2; }
+@media (prefers-color-scheme: dark) {
+  :root { color-scheme:dark; --bg:#111418; --card:#1a1e24; --ink:#e7eaee; --mute:#9aa3ad; --line:#2c323a; --acc:#60a5fa; --sel:#1e2c44;
+          --warn:#f59e0b; --bad:#f87171; --ok:#4ade80; --grid:#232830; --s1:#338ced; --s2:#e76624; --s3:#00a888; --s4:#9887ef; }
+}
+* { box-sizing:border-box }
+[hidden] { display:none !important }
+body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif }
+header { position:sticky; top:0; z-index:3; height:52px; background:var(--bg); display:flex; gap:10px; align-items:center; padding:0 16px; border-bottom:1px solid var(--line) }
+h1 { font-size:17px; margin:0 4px 0 0; white-space:nowrap }
+h2 { font-size:14px; margin:0 0 8px }
+button, select, input { font:inherit; color:var(--ink) }
+button, select, input[type=datetime-local] { padding:5px 11px; border-radius:6px; border:1px solid var(--line); background:var(--card) }
+button { cursor:pointer } button:disabled { opacity:.45; cursor:default }
+button.primary { background:#2563eb; color:#fff; border-color:#2563eb }
+:focus-visible { outline:2px solid var(--acc); outline-offset:1px }
+.seg { display:inline-flex; border:1px solid var(--line); border-radius:6px; overflow:hidden }
+.seg button { border:0; border-radius:0 } .seg button.sel { background:#2563eb; color:#fff }
+.spacer { flex:1 }
+.mute { color:var(--mute) } .small { font-size:12px }
+#status { font-size:13px; color:var(--mute); font-variant-numeric:tabular-nums; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+#bar { position:absolute; left:0; bottom:-1px; height:2px; background:var(--acc); width:0 }
+#intro { max-width:560px; margin:12vh auto 0; padding:0 20px } #intro p { margin:0 0 14px } #intro h2 { font-size:20px }
+#runs { display:grid; grid-template-columns:330px minmax(0,1fr); height:calc(100vh - 52px) }
+#side { border-right:1px solid var(--line); display:flex; flex-direction:column; min-height:0 }
+#side .tools { padding:8px 12px; border-bottom:1px solid var(--line); display:flex; gap:8px; align-items:center }
+#side select { flex:1; min-width:0 }
+#list { overflow:auto; flex:1; padding-bottom:20px }
+.day { font-size:12px; color:var(--mute); padding:12px 14px 4px }
+.run { display:grid; grid-template-columns:44px 1fr auto; gap:0 8px; width:100%; text-align:left; border:0; border-radius:0; background:none; padding:6px 14px; font-variant-numeric:tabular-nums }
+.run:hover { background:var(--grid) } .run.sel { background:var(--sel) }
+.run .n { text-align:right } .run .sub { grid-column:2 / 4; font-size:12px; color:var(--mute) }
+.bad { color:var(--bad) } .warn { color:var(--warn) } .ok { color:var(--ok) }
+#detail { overflow:auto; padding:14px 18px 60px; min-width:0 }
+.title { display:flex; gap:10px; align-items:baseline; flex-wrap:wrap; margin-bottom:10px } .title h2 { font-size:18px; margin:0 } .title .nav { margin-left:auto; display:flex; gap:6px }
+.cards { display:grid; gap:12px; grid-template-columns:repeat(auto-fit,minmax(310px,1fr)); margin-bottom:12px }
+.card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px 14px; min-width:0 }
+table { border-collapse:collapse; width:100%; font-variant-numeric:tabular-nums }
+.kv td, .kv th { padding:3px 0; vertical-align:top; font-weight:400 } .kv th { text-align:left; color:var(--mute); padding-right:10px }
+.kv td { text-align:right } .kv thead th { font-size:12px; text-align:right; padding-right:0 } .kv td + td, .kv thead th + th { padding-left:12px }
+.kv .lead td { font-size:18px; font-weight:600; padding-bottom:6px } .kv .lead th { padding-top:6px }
+.kv .sep > * { border-top:1px solid var(--line); padding-top:6px }
+.wide { grid-column:1 / -1 } .cols { display:grid; gap:0 28px; grid-template-columns:repeat(auto-fit,minmax(250px,1fr)) } .cols .note:first-child { margin-top:2px }
+.cols table { align-self:start } .lead td { white-space:nowrap }
+.note { font-size:12px; color:var(--mute); margin:8px 0 0 } .note.warn { color:var(--warn) }
+.pbar { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin:4px 0 8px }
+.plot { position:relative; background:var(--card); border:1px solid var(--line); border-radius:8px; padding:6px 10px 2px; margin-bottom:8px }
+.plot .hd { display:flex; gap:14px; align-items:baseline; font-size:12px; min-height:19px; flex-wrap:wrap } .plot .hd b { font-weight:600; font-size:13px }
+.lg { white-space:nowrap; font-variant-numeric:tabular-nums } .lg i { display:inline-block; width:10px; height:3px; border-radius:2px; margin-right:5px; vertical-align:middle }
+.plot canvas { display:block; width:100%; height:120px; cursor:crosshair; touch-action:pan-y }
+.plot .cur { position:absolute; bottom:20px; top:28px; width:1px; background:var(--mute); pointer-events:none; display:none }
+.plot .band { position:absolute; bottom:20px; top:28px; background:var(--acc); opacity:.18; pointer-events:none; display:none }
+#starts, #pulls { padding:14px 18px 60px } #pulls .trend { max-width:980px; margin-bottom:12px } #pulls .trend canvas { height:300px }
+.filters { display:flex; gap:14px; flex-wrap:wrap; align-items:center; margin-bottom:12px } .filters label { display:flex; gap:6px; align-items:center }
+.trends { display:grid; gap:10px; grid-template-columns:repeat(auto-fill,minmax(340px,1fr)); margin-bottom:12px }
+.trend { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:8px 10px 4px; position:relative } .trend canvas { display:block; width:100%; height:130px; cursor:pointer }
+.trend .hd { display:flex; justify-content:space-between; gap:8px; font-size:13px } .trend .hd b { font-weight:600 }
+.tip { position:fixed; z-index:9; background:var(--ink); color:var(--bg); font-size:12px; padding:5px 8px; border-radius:6px; pointer-events:none; white-space:pre; display:none }
+.scroll { overflow:auto; max-height:75vh }
+.tbl th, .tbl td { padding:5px 9px; text-align:right; white-space:nowrap; border-bottom:1px solid var(--line) } .tbl th { font-weight:500; font-size:12px; color:var(--mute); position:sticky; top:0; background:var(--card); vertical-align:bottom }
+.tbl th button { border:0; background:none; padding:0; color:inherit; text-align:right; font-weight:inherit }
+.tbl th:first-child, .tbl td:first-child, .tbl th:nth-child(2), .tbl td:nth-child(2) { text-align:left }
+.tbl tbody tr[data-id] { cursor:pointer } .tbl tbody tr[data-id]:hover { background:var(--grid) }
+.key { display:inline-flex; gap:14px; font-size:12px; color:var(--mute); flex-wrap:wrap }
+@media (max-width:820px) {
+  header { height:auto; min-height:52px; flex-wrap:wrap; padding:8px 12px }
+  #runs { display:block; height:auto } #side { border-right:0; border-bottom:1px solid var(--line) } #list { max-height:36vh } #detail, #starts, #pulls { padding:12px }
+}
+</style>
+</head>
+<body>
+<header>
+  <h1>FEH Analysis</h1>
+  <span class="seg" id="tabs" hidden><button class="sel" data-tab="runs">Runs</button><button data-tab="starts">Starts</button><button data-tab="pulls">Hard pulls</button></span>
+  <span id="status" role="status"></span>
+  <span class="spacer"></span>
+  <button id="open" class="primary">Choose folder</button>
+  <span id="bar"></span>
+</header>
+<input type="file" id="pick" webkitdirectory multiple hidden>
+<div id="intro">
+  <h2>Look back over the logger's drives</h2>
+  <p>Choose the <b>feh</b> folder on the WiCAN's SD card, or a copy of it. The page reads the <b>run_*.csv</b> files and <b>clock.log</b>, and nothing else in the folder.</p>
+  <p class="mute">Files are only read, never changed. They stay on this computer, and nothing is kept once the page is closed. Leave the card in while browsing: each run is read again when you open it.</p>
+  <p id="err" class="bad" hidden></p>
+</div>
+<main>
+  <section id="runs" hidden>
+    <div id="side">
+      <div class="tools"><select id="filter" aria-label="Which runs to list">
+        <option value="pack">Runs with battery data</option><option value="long">After 6 h or more parked</option><option value="failed">Failed starts</option><option value="all">All files, 12 V only too</option></select>
+        <span class="mute small" id="count"></span></div>
+      <div id="list"></div>
+    </div>
+    <div id="detail"></div>
+  </section>
+  <section id="starts" hidden></section>
+  <section id="pulls" hidden></section>
+</main>
+<div class="tip" id="tip"></div>
+<script src="readiness.js"></script>
+<script id="engine">
+/* ======================================================================================================
+ * Engine: CSV parsing and metrics. No DOM. It runs in the workers (the page passes them this script's text)
+ * and on the page, and can be loaded in Node for testing.
+ * Sign convention everywhere: HV_A > 0 is discharge. "net" is energy INTO the pack (in - out).
+ * ==================================================================================================== */
+const CFG = {
+  gap_s: 2,            // pack samples further apart than this are missing data, not integrated
+  cycle_gap_s: 30,     // a hole this long is always a new key-on (a shorter one is, if the battery module restarted)
+  join_s: 120,         // two files this close, where the second begins mid-drive, are one run
+  rpm_on: 300, rpm_off: 50,                  // same as RT in index.html
+  crank_pre_s: 2, crank_post_s: 3,           // crank window around engine start: same as RT in index.html
+  rest_a: 2,           // below this the pack counts as unloaded
+  est_a: 12,           // runs with no RPM: the first discharge above this is taken as the crank
+  est_hold_s: 0.2,     // ... if it lasts this long (contactors closing give a shorter spike)
+  est_within_s: 60,    // ... if it comes this soon after key-on
+  charge_wh: 1,        // charging has begun once the pack has gained this much from its low point
+  fail_s: 60,          // hybrid shutdown (HEV_VEHSTAT 3) this soon after the start = failed start
+  pull_a: 80, pull_on_a: 40, pull_s: 1,      // hard pull: current stays above 40 A for 1 s or more and peaks at 80 A or more
+  spread_v: 1,         // module spread that counts as a module giving out
+  spread_roll: 2.56,   // DEL_MOD_V starts again from 0 above this (one byte of 0.01 V)
+  low_soc: 25, low_ah: 0.5,                  // recharge from low: key-on below this SOC, then at least this much net charge
+  vss_hold_s: 5,       // a speed reading is good for this long
+  clock_warn_s: 60,    // mention clock errors above this
+  tile_step_s: 0.05, tile_max_s: 1800,       // replay of the live Start-up tile: step, and how long after the crank to follow it
+  moved_kmh: 5,        // the car has moved off at this speed
+};
+
+/* rows are t_ms,field,value; '#' lines are headers. Returns {head:[...], t0, t1, f:{NAME:{t:Float64Array(s), v:Float64Array}}} */
+function parseCSV(buf) {
+  const b = new Uint8Array(buf), dec = new TextDecoder('latin1');
+  let n = b.length;
+  while (n > 0 && b[n - 1] !== 10) n--;                    // a last line cut off by power loss can hold a wrong number
+  const head = [], cols = new Map();
+  let i = 0, t0 = null, t1 = null, bad = 0;
+  while (i < n) {
+    const ls = i, c0 = b[i];
+    if (c0 < 48 || c0 > 57) {                               // header, column names, blank
+      while (b[i] !== 10) i++;
+      if (c0 === 35) head.push(dec.decode(b.subarray(ls, i)).trim());
+      else if (c0 !== 116 && i - ls > 1) bad++;
+      i++; continue;
+    }
+    let t = 0;
+    while (b[i] >= 48 && b[i] <= 57) t = t * 10 + b[i++] - 48;
+    if (b[i] !== 44) { while (b[i] !== 10) i++; i++; bad++; continue; }
+    const ns = ++i; let h = 0;
+    while (b[i] !== 44 && b[i] !== 10) h = (h * 31 + b[i++]) | 0;
+    if (b[i] !== 44) { i++; bad++; continue; }
+    const ne = i++, vs = i;
+    let neg = false, x = 0, ok = false, odd = false;
+    if (b[i] === 45) { neg = true; i++; }
+    while (b[i] >= 48 && b[i] <= 57) { x = x * 10 + b[i++] - 48; ok = true; }
+    if (b[i] === 46) { i++; let p = 1; while (b[i] >= 48 && b[i] <= 57) { x = x * 10 + b[i++] - 48; p *= 10; ok = true; } x /= p; }
+    if (b[i] !== 10 && b[i] !== 13) odd = true;
+    const es = i;
+    while (b[i] !== 10) i++;
+    if (odd) { x = Number(dec.decode(b.subarray(vs, i))); neg = false; ok = i > vs && isFinite(x); }
+    i++;
+    if (!ok) { bad++; continue; }
+    if (neg) x = -x;
+    let c = cols.get(h);
+    if (!c) cols.set(h, c = { name: dec.decode(b.subarray(ns, ne)), n: 0, t: new Float64Array(256), v: new Float64Array(256) });
+    if (c.n === c.t.length) {
+      const T = new Float64Array(c.n * 2), V = new Float64Array(c.n * 2); T.set(c.t); V.set(c.v); c.t = T; c.v = V;
+    }
+    t /= 1000;
+    if (c.n && t < c.t[c.n - 1]) t = c.t[c.n - 1];          // rows are sometimes a few ms out of order
+    c.t[c.n] = t; c.v[c.n++] = x;
+    if (t0 === null) t0 = t;
+    if (t1 === null || t > t1) t1 = t;
+  }
+  const f = {};
+  for (const c of cols.values()) if (!c.name.startsWith('TRIGGER')) f[c.name] = { t: c.t.slice(0, c.n), v: c.v.slice(0, c.n) };
+  return { head, t0, t1, bad, f };
+}
+
+/* index of the last sample at or before t (-1 = none) */
+function idxAt(t, x) { let a = 0, b = t.length; while (a < b) { const m = (a + b) >> 1; if (t[m] <= x) a = m + 1; else b = m; } return a - 1; }
+function valAt(s, x) { if (!s) return null; const i = idxAt(s.t, x); return i < 0 ? null : s.v[i]; }
+function lerpAt(s, x) {
+  const i = idxAt(s.t, x);
+  if (i < 0) return s.t[0] - x < CFG.gap_s ? s.v[0] : null;
+  if (i + 1 >= s.t.length) return x - s.t[i] < CFG.gap_s ? s.v[i] : null;
+  const dt = s.t[i + 1] - s.t[i];
+  if (dt > CFG.gap_s) return x - s.t[i] < CFG.gap_s ? s.v[i] : s.t[i + 1] - x < CFG.gap_s ? s.v[i + 1] : null;
+  return dt > 0 ? s.v[i] + (s.v[i + 1] - s.v[i]) * (x - s.t[i]) / dt : s.v[i];
+}
+function cut(s, a, b) { if (!s) return { t: new Float64Array(0), v: new Float64Array(0) }; const i = idxAt(s.t, a - 1e-6) + 1, j = idxAt(s.t, b + 1e-6) + 1; return { t: s.t.subarray(i, j), v: s.v.subarray(i, j) }; }
+function median(a) { const s = [...a].filter(x => x != null && isFinite(x)).sort((x, y) => x - y), n = s.length; return n ? (n & 1 ? s[n >> 1] : (s[n / 2 - 1] + s[n / 2]) / 2) : null; }
+function minmax(a) { let lo = Infinity, hi = -Infinity; for (const x of a) { if (x < lo) lo = x; if (x > hi) hi = x; } return a.length ? [lo, hi] : [null, null]; }
+
+/* Walks the current samples between a and b. cb(t, dt, wh, ah, amps) per interval; wh/ah are INTO the pack.
+ * wh is null when there is no voltage. Returns seconds of missing data. */
+function integrate(V, A, a, b, cb) {
+  const c = cut(A, a, b); let missing = 0;
+  for (let i = 1; i < c.t.length; i++) {
+    const dt = c.t[i] - c.t[i - 1];
+    if (dt > CFG.gap_s) { missing += dt; continue; }
+    if (dt <= 0) continue;
+    const amps = (c.v[i] + c.v[i - 1]) / 2, v0 = V ? lerpAt(V, c.t[i - 1]) : null, v1 = V ? lerpAt(V, c.t[i]) : null;
+    const p = v0 == null || v1 == null ? null : (c.v[i - 1] * v0 + c.v[i] * v1) / 2;
+    cb(c.t[i], dt, p == null ? null : -p * dt / 3600, -amps * dt / 3600, amps);
+  }
+  return missing;
+}
+
+/* cumulative energy into the pack, for the plot and for checks */
+function netSeries(V, A, a, b) {
+  const t = [a], v = [0]; let s = 0, last = a;
+  integrate(V, A, a, b, (x, dt, wh) => { if (wh != null) s += wh; if (x - last >= 0.2) { t.push(x); v.push(s); last = x; } });
+  t.push(b); v.push(s);
+  return { t: Float64Array.from(t), v: Float64Array.from(v) };
+}
+
+/* Key-on periods in one file. The battery module reports MIN_SOC = 0 for the first seconds after each key-on,
+ * which tells a real key-on from a hole in the data or a logger restart. */
+function splitCycles(f) {
+  const A = f.HV_A, M = f.MIN_SOC, out = [];
+  if (!A || !A.t.length) return out;
+  const fresh = t => {                                      // did the module restart at t? null = can't tell
+    if (!M) return null;
+    const i = idxAt(M.t, t - 0.5) + 1;
+    return i < M.t.length && M.t[i] - t < 6 ? M.v[i] === 0 : null;
+  };
+  let s = A.t[0], f0 = fresh(s);
+  for (let i = 1; i <= A.t.length; i++) {
+    const end = i === A.t.length, gap = end ? 0 : A.t[i] - A.t[i - 1];
+    if (!end && gap <= CFG.gap_s) continue;
+    const fr = end ? null : fresh(A.t[i]);
+    if (!end && !(gap > CFG.cycle_gap_s || fr === true)) continue;
+    out.push({ a: s, b: A.t[i - 1], fresh: f0 });
+    if (!end) { s = A.t[i]; f0 = fr; }
+  }
+  return out;
+}
+
+/* Largest module voltage spread between a and b: [volts, when, rolled]. The logged value starts again from 0 above
+ * 2.56 V, so a sudden fall while the pack is still loaded means the true spread went past that. */
+function maxSpread(f, a, b) {
+  const D = cut(f.DEL_MOD_V, a, b); let m = null, at = null, rolled = false;
+  for (let i = 0; i < D.t.length; i++) {
+    if (m == null || D.v[i] > m) { m = D.v[i]; at = D.t[i]; }
+    if (i && D.v[i - 1] - D.v[i] > CFG.spread_roll / 2 && valAt(f.HV_A, D.t[i]) > 10) rolled = true;
+  }
+  return [m, at, rolled || m >= CFG.spread_roll - 0.13];
+}
+
+/* hard pulls after the crank: [start, seconds, peak A, spread V, when, rolled, lowest pack V, weakest SOC, temp] */
+function findPulls(f, a, b) {
+  const A = cut(f.HV_A, a, b), out = []; let on = -1, pk = 0;
+  for (let i = 0; i <= A.t.length; i++) {
+    const hole = i && i < A.t.length && A.t[i] - A.t[i - 1] > CFG.gap_s;
+    if (i < A.t.length && !hole && A.v[i] > CFG.pull_on_a) { if (on < 0) { on = i; pk = 0; } if (A.v[i] > pk) pk = A.v[i]; continue; }
+    if (on >= 0) {
+      const t0 = A.t[on], t1 = A.t[i - 1];
+      if (t1 - t0 >= CFG.pull_s && pk >= CFG.pull_a) out.push([t0, t1 - t0, pk, ...maxSpread(f, t0, Math.min(b, t1 + 0.5)), minmax(cut(f.HV_V, t0, t1).v)[0], valAt(f.MIN_SOC, t0) || null, valAt(f.AVG_TEMP, t0)]);
+      on = -1; if (hole) i--;
+    }
+  }
+  return out;
+}
+
+/* the engine start that follows key-on */
+function findStart(f, a, b, fresh) {
+  const R = cut(f.RPM, a, b), V = f.HV_V, A = f.HV_A;
+  let at = null, missed = false, est = false;
+  if (R.t.length) {
+    let stopped = false;
+    for (let i = 0; i < R.t.length; i++) {
+      if (R.v[i] < CFG.rpm_off) stopped = true;
+      if (R.v[i] > CFG.rpm_on) { at = R.t[i]; missed = !stopped; break; }
+    }
+    if (at != null && missed && !fresh) return null;        // the engine was already running when logging began
+  } else {
+    if (!fresh) return null;
+    const c = cut(A, a, a + CFG.est_within_s);
+    for (let i = 0, k = -1; i < c.t.length; i++) {
+      if (c.v[i] <= CFG.est_a) k = -1; else if (k < 0) k = i;
+      if (k >= 0 && c.t[i] - c.t[k] >= CFG.est_hold_s) { at = c.t[k]; break; }
+    }
+    est = true;
+  }
+  if (at == null) return null;
+  const w0 = Math.max(a, at - CFG.crank_pre_s), w1 = Math.min(b, at + CFG.crank_post_s);
+  const vs = cut(V, w0, w1), as = cut(A, w0, w1);
+  if (!vs.t.length || !as.t.length) return null;
+  const r = { at, est, missed, vmin: Infinity, vminAt: null, aAtMin: null, amax: minmax(as.v)[1] };
+  let n = 0, sa = 0, sv = 0; const pairs = [];
+  for (let i = 0; i < vs.t.length; i++) {
+    const amp = lerpAt(A, vs.t[i]); if (amp == null) continue;
+    pairs.push([amp, vs.v[i], vs.t[i]]); n++; sa += amp; sv += vs.v[i];
+    if (vs.v[i] < r.vmin) { r.vmin = vs.v[i]; r.vminAt = vs.t[i]; r.aAtMin = amp; }
+  }
+  if (!n) return null;
+  // volts lost per amp: least squares of V on A over the window, as in index.html
+  const ma = sa / n, mv = sv / n; let sxx = 0, sxy = 0;
+  for (const p of pairs) { sxx += (p[0] - ma) ** 2; sxy += (p[0] - ma) * (p[1] - mv); }
+  r.R = n >= 5 && sxx > 20 ? -sxy / sxx : null;
+  // voltage before load: readings up to 2 s before the first real load; if there are none, the fit read at 0 A
+  const rest = [];
+  for (const p of pairs) { if (Math.abs(p[0]) > CFG.rest_a) break; rest.push(p[1]); }
+  r.vrest = median(rest); r.vrestEst = false;
+  if (r.vrest == null && r.R != null) { r.vrest = mv + r.R * ma; r.vrestEst = true; }
+  r.Rmin = r.vrest != null && r.aAtMin > 5 ? (r.vrest - r.vmin) / r.aAtMin : null;   // same thing at the lowest point only
+  [r.dmv, , r.dmvOver] = maxSpread(f, w0, w1);
+  const soc = cut(f.SOC, a, b), good = i => soc.v[i] > 0;
+  const before = [...soc.v.keys()].find(good);
+  r.soc0 = before == null ? null : soc.v[before];
+  const socAt = dt => { if (at + dt > b) return null; const i = idxAt(soc.t, at + dt); return i >= 0 && good(i) ? soc.v[i] : null; };
+  r.soc10 = socAt(10); r.soc60 = socAt(60);
+  r.lim0 = valAt(cut(f.DISCHRG_LMT, a, b), w1);
+  return r;
+}
+
+/* What the live dashboard's Start-up tile would have said at this start: the same rules (readiness.js), fed the log
+ * as if it were live. Times are seconds after the crank. gentle / ready = when it first said drive gently / ready (null = never), low / soc = the
+ * last moment the voltage was low for the load / SOC was still too low, seen = how long the log lets us follow it. */
+function tileReplay(f, a, b, start) {
+  const T = makeReadiness(), names = ['HV_V', 'HV_A', 'DEL_MOD_V', 'RPM', 'SOC', 'MIN_SOC', 'HEV_VEHSTAT'], cur = {}, now = {};
+  for (const n of names) if (f[n]) cur[n] = { s: f[n], i: idxAt(f[n].t, a - 1e-6) + 1 };
+  const v = n => now[n] ?? null, w = { gentle: null, ready: null, shut: null, low: null, soc: null, seen: 0, level: null, why: [] };
+  for (let t = a; t <= b && t <= start.at + CFG.tile_max_s; t += CFG.tile_step_s) {
+    for (const n in cur) { const c = cur[n]; while (c.i < c.s.t.length && c.s.t[c.i] <= t) now[n] = c.s.v[c.i++]; }
+    if (start.est) now.RPM = t < start.at ? 0 : 1000;       // no engine speed in this run: use the estimated crank
+    T.step(t * 1000, v, true);
+    const r = T.state(); if (r.crankAt == null) { if (r.shut) { w.shut = 0; break; } continue; }   // shut 0: still shut down from before
+    const since = t - r.crankAt / 1000; w.seen = since;
+    if (r.level != null && w.level == null) { w.level = r.level; w.why = r.reasons; }
+    if (r.shut) { w.shut = since; break; }
+    if (w.gentle == null && (r.gentleAt != null || r.level === 'ok')) w.gentle = since;
+    if (r.level === 'ok' || r.readyAt) { w.ready = since; break; }
+    if (r.level != null) { if (r.lowAt === t * 1000) w.low = since; if (!(v('SOC') >= T.RT.ready_soc)) w.soc = since; }
+  }
+  if (w.ready != null && w.level !== 'ok') w.held = (w.soc ?? 0) >= T.RT.wait_s && w.soc >= (w.low ?? -99) + T.RT.low_clear_s ? 'SOC' : (w.low ?? -99) + T.RT.low_clear_s > T.RT.wait_s ? 'voltage' : 'time';
+  if (w.gentle == null && w.ready != null) w.gentle = w.ready;
+  return w;
+}
+
+function analyzeCycle(f, a, b, fresh) {
+  const V = f.HV_V, A = f.HV_A, S = f.VSS && f.VSS.t.length ? f.VSS : null, R = f.RPM;
+  const z = () => ({ s: 0, inWh: 0, outWh: 0, inAh: 0, outAh: 0 });
+  const c = { a, b, fresh, tot: z(), idle: z(), moving: z(), unknown: z(), engine_s: 0, km: 0, noV_s: 0 };
+  let cum = 0, low = 0, lowAt = a, chargeAt = null, same = 0, lastA = null; c.frozen_s = 0;
+  c.missing_s = integrate(V, A, a, b, (t, dt, wh, ah, amps) => {
+    let k = 'unknown';
+    if (S) { const i = idxAt(S.t, t); if (i >= 0 && t - S.t[i] <= CFG.vss_hold_s) { k = S.v[i] > 0 ? 'moving' : 'idle'; c.km += S.v[i] * dt / 3600; } }
+    for (const o of [c.tot, c[k]]) {
+      o.s += dt;
+      if (ah > 0) o.inAh += ah; else o.outAh -= ah;
+      if (wh > 0) o.inWh += wh; else if (wh < 0) o.outWh -= wh;
+    }
+    if (wh == null) c.noV_s += dt; else {
+      cum += wh;
+      if (chargeAt == null) { if (cum < low) { low = cum; lowAt = t; } else if (cum - low >= CFG.charge_wh) chargeAt = lowAt; }
+    }
+    if (amps === lastA && Math.abs(amps) > 0.3) { same += dt; if (same > 10) c.frozen_s += same > 10 + dt ? dt : same; } else same = 0;
+    lastA = amps;
+    if (R) { const r = valAt(R, t); if (r > CFG.rpm_on) c.engine_s += dt; }
+  });
+  c.hasSpeed = !!S; c.hasRpm = !!(R && cut(R, a, b).t.length);
+  c.charge = { at: chargeAt, wh: -low, end: -cum };         // Wh out of the pack from the start of the cycle to its low point
+  // first and last trustworthy readings. MIN_SOC is above 0 only once every module has reported, so AVG and MAX are complete too
+  const nz = (n, last) => { const s = cut(f[n], a, b); for (let i = last ? s.t.length - 1 : 0; i >= 0 && i < s.t.length; i += last ? -1 : 1) if (s.v[i] > 0) return [s.t[i], s.v[i]]; return null; };
+  for (const [key, last] of [['first', false], ['last', true]]) {
+    const o = c[key] = {}, soc = nz('SOC', last), m = nz('MIN_SOC', last);
+    o.SOC = soc && soc[1]; o.MIN = m && m[1];
+    for (const n of ['AVG', 'MAX']) { const s = cut(f[n + '_SOC'], a, b); o[n] = m && s.t.length ? (last ? valAt(s, m[0]) : s.v[Math.min(s.t.length - 1, Math.max(0, idxAt(s.t, m[0] - 0.05) + 1))]) : null; }
+    const v = last ? cut(V, b - 1, b) : cut(V, a, a + 0.15);
+    o.V = last ? median(v.v) : (v.v.length ? v.v[0] : nz('HV_V', false)?.[1] ?? null);
+    const amps = last ? cut(A, b - 1, b) : cut(A, a, a + 0.15);
+    o.A = last ? median(amps.v) : amps.v.length ? amps.v[0] : null;
+    o.temp = nz('AVG_TEMP', last)?.[1] ?? null; o.ect = nz('ECT', last)?.[1] ?? null; o.aat = nz('AAT', last)?.[1] ?? null;
+  }
+  [c.vmin, c.vmax] = minmax(cut(V, a, b).v); [c.amin, c.amax] = minmax(cut(A, a, b).v);
+  c.vssMax = S ? minmax(cut(S, a, b).v)[1] : null;
+  const st = cut(f.HEV_VEHSTAT, a, b); c.shut = null;
+  for (let i = 0; i < st.t.length; i++) if (st.v[i] === 3) { c.shut = st.t[i]; break; }
+  c.soc = b - a < 120 ? [...cut(f.SOC, a, b).t].map(t => [t, valAt(f.SOC, t)]).filter(p => p[1] > 0) : null;   // for starts that run into the next file
+  c.start = findStart(f, a, b, fresh);
+  c.pulls = findPulls(f, c.start ? Math.min(b, c.start.at + CFG.crank_post_s) : a, b);
+  const mv = cut(f.VSS, c.start ? c.start.at : a, b), mi = mv.v.findIndex(x => x >= CFG.moved_kmh);
+  c.movedAt = mi < 0 ? null : mv.t[mi];
+  if (c.start) { c.start.tile = tileReplay(f, a, b, c.start); c.start.moved = c.movedAt == null ? null : c.movedAt - c.start.at; }
+  if (c.start) c.start.failed = c.shut != null && c.shut - c.start.at <= CFG.fail_s && c.shut >= c.start.at - 1;
+  return c;
+}
+
+function analyzeFile(name, size, buf) {
+  const p = parseCSV(buf), h = p.head.join('\n');
+  const m = name.match(/^run_(\d{4})(\d\d)(\d\d)_(\d\d)(\d\d)(\d\d)/), unix = +(h.match(/\bunix=(\d+)/) || [])[1] || 0;
+  // the file name is local time, the header UTC: their difference is the time zone (to the quarter hour)
+  const tz = m && unix ? Math.round((Date.UTC(m[1], m[2] - 1, m[3], m[4], m[5], m[6]) / 1000 - unix) / 900) * 900 : 0;
+  const v12 = p.f.VBAT_12V ? minmax(p.f.VBAT_12V.v) : [null, null];
+  return { name, size, unix, tz, fw: (h.match(/feh-fw (\S+)/) || h.match(/(feh_logger)/) || [])[1] || '?', t0: p.t0, t1: p.t1, bad: p.bad,
+           fields: Object.keys(p.f), v12, cycles: splitCycles(p.f).map(c => analyzeCycle(p.f, c.a, c.b, c.fresh)) };
+}
+
+/* clock.log: "... unix_old=N unix_new=N delta=+Ns" each time the logger's clock was set */
+function parseClockLog(txt) {
+  return [...txt.matchAll(/unix_old=(\d+) unix_new=(\d+)/g)].map(m => ({ old: +m[1], neu: +m[2], d: m[2] - m[1] })).sort((a, b) => a.old - b.old);
+}
+
+const addZ = (x, y) => { for (const k in x) x[k] += y[k]; return x; };
+/* Files -> runs. A run is one key-on period; it can be part of a file, or span many. */
+function buildRuns(files, clock) {
+  const sets = clock || [], dated = [], undated = [];
+  for (const f of files) {
+    f.shift = 0; f.late = 0;
+    if (f.unix && f.t1 != null) {
+      const inside = sets.filter(c => c.old >= f.unix - 1 && c.old <= f.unix + f.t1 + 1);
+      // set while this file was recording: its header has the old clock. Otherwise the clock may already have been
+      // behind by up to the next correction.
+      if (inside.length) f.shift = inside[0].d;
+      else { const nx = sets.find(c => c.old > f.unix); f.late = nx && nx.d > CFG.clock_warn_s ? nx.d : 0; }
+    }
+    f.cycles.forEach((c, i) => {
+      const r = { files: [f], c, idx: i, epoch: f.unix ? f.unix + f.shift : null, tz: f.tz, late: f.late, shift: f.shift };
+      r.t0 = c.a; r.start_ = r.epoch == null ? null : r.epoch + c.a; r.end_ = r.epoch == null ? null : r.epoch + c.b;
+      r.parts = [{ file: f, c, off: 0 }];
+      r.toEnd = i === f.cycles.length - 1 && f.t1 - c.b < 4; r.fromStart = i === 0 && c.a < 5;
+      (f.unix ? dated : undated).push(r);
+    });
+  }
+  dated.sort((a, b) => a.start_ - b.start_);
+  undated.sort((a, b) => a.files[0].name < b.files[0].name ? -1 : a.files[0].name > b.files[0].name ? 1 : a.t0 - b.t0);
+  const runs = [];
+  for (const r of dated) {
+    const p = runs[runs.length - 1], gap = p ? r.start_ - p.end_ : Infinity;
+    if (p && p.toEnd && r.fromStart && r.c.fresh !== true && gap < CFG.join_s) {      // same key-on, next file
+      const x = p.c, y = r.c, off = r.epoch - p.epoch;
+      p.parts.push({ file: r.files[0], c: y, off }); p.files.push(r.files[0]);
+      const n = { ...x, b: y.b + off, last: y.last, tot: addZ({ ...x.tot }, y.tot), idle: addZ({ ...x.idle }, y.idle), moving: addZ({ ...x.moving }, y.moving),
+        unknown: addZ({ ...x.unknown }, y.unknown), missing_s: x.missing_s + y.missing_s + Math.max(0, gap), pulls: [...x.pulls, ...y.pulls.map(q => { q = [...q]; q[0] += off; if (q[4] != null) q[4] += off; return q; })], noV_s: x.noV_s + y.noV_s, frozen_s: x.frozen_s + y.frozen_s,
+        engine_s: x.engine_s + y.engine_s, km: x.km + y.km, hasSpeed: x.hasSpeed || y.hasSpeed, hasRpm: x.hasRpm || y.hasRpm,
+        vmin: Math.min(x.vmin ?? Infinity, y.vmin ?? Infinity), vmax: Math.max(x.vmax ?? -Infinity, y.vmax ?? -Infinity),
+        amin: Math.min(x.amin, y.amin), amax: Math.max(x.amax, y.amax), vssMax: x.vssMax == null ? y.vssMax : Math.max(x.vssMax, y.vssMax ?? 0),
+        shut: x.shut ?? (y.shut == null ? null : y.shut + off) };
+      if (x.charge.at == null) {                            // still discharging when the first file ended
+        const total = x.charge.end + y.charge.wh, deeper = y.charge.wh > 0 && total > x.charge.wh;
+        n.charge = { at: y.charge.at == null ? null : (deeper ? y.charge.at + off : x.b), wh: Math.max(x.charge.wh, total), end: x.charge.end + y.charge.end };
+      }
+      for (const k of ['SOC', 'MIN', 'AVG', 'MAX']) if (n.first[k] == null && y.first[k] != null) n.first = { ...n.first, [k]: y.first[k] };
+      if (!x.start && y.start && x.hasRpm && y.start.at + off - x.a < 300) n.start = { ...y.start, at: y.start.at + off, vminAt: y.start.vminAt + off };
+      if (n.start && y.soc) for (const [k, dt] of [['soc10', 10], ['soc60', 60]]) {
+        const t = n.start.at + dt - off;
+        if (n.start[k] == null && t >= y.a - 5 && t <= y.b) { const q = y.soc.filter(s => s[0] <= Math.max(t, y.soc[0][0])).pop(); if (q) n.start = { ...n.start, [k]: q[1] }; }
+      }
+      if (n.start && n.start.moved == null && y.movedAt != null) n.start = { ...n.start, moved: y.movedAt + off - n.start.at };
+      p.c = n; p.end_ = r.end_; p.toEnd = r.toEnd;
+      continue;
+    }
+    runs.push(r);
+  }
+  // where could the clock-less files with pack data belong? Their firmware version limits the dates.
+  const byFw = files.filter(f => f.unix).sort((a, b) => a.unix - b.unix), windows = [];
+  for (const fw of new Set(undated.map(r => r.files[0].fw))) {
+    const i = byFw.findIndex(f => f.fw === fw), j = byFw.findLastIndex(f => f.fw === fw);
+    const names = new Set(undated.filter(r => r.files[0].fw === fw).map(r => r.files[0].name));
+    const w = i < 0 ? { from: -Infinity, to: Infinity } : { from: i ? byFw[i - 1].unix : -Infinity, to: j + 1 < byFw.length ? byFw[j + 1].unix : Infinity };
+    windows.push({ ...w, n: names.size, fw });
+    for (const r of undated) if (r.files[0].fw === fw) r.window = w;
+  }
+  const all = [...runs, ...undated], lowUndated = r => r.c.first.SOC < CFG.low_soc && r.c.tot.inAh - r.c.tot.outAh >= CFG.low_ah;
+  let low = null;
+  all.forEach((r, i) => {
+    r.id = i; const p = all[i - 1], c = r.c; r.prev = null;
+    c.dur = c.b - c.a; c.net = c.tot.inWh - c.tot.outWh; c.netAh = c.tot.inAh - c.tot.outAh;
+    r.outcome = c.start ? (c.start.failed ? 'failed' : 'started') : c.fresh === false ? 'joined' : c.hasRpm ? 'no engine' : 'not seen';
+    // time since the pack was last recharged from a low SOC: module trouble under load fades then and comes back
+    if (r.epoch != null) {
+      if (c.first.SOC != null && c.first.SOC < CFG.low_soc && c.netAh >= CFG.low_ah) low = r;
+      r.low = low && { id: low.id, gap: r.start_ - low.start_, self: low === r,
+        maybe: undated.filter(u => lowUndated(u) && u.window.from < r.start_ && u.window.to > low.start_).length };
+    }
+    const dt = !p ? null : r.epoch != null && p.epoch != null ? r.start_ - p.end_ : p.files[0] === r.files[0] ? r.t0 - p.c.b : null;
+    if (dt == null) return;
+    const a = p.c.last, b = c.first, d = (x, y) => x == null || y == null ? null : y - x;
+    const v1 = c.start && c.start.vrest != null ? c.start.vrest : b.V;
+    r.prev = { id: i - 1, gap: dt, over: Math.max(0, p.late - r.late), under: Math.max(0, r.late - p.late), dSOC: d(a.SOC, b.SOC), dMIN: d(a.MIN, b.MIN), dAVG: d(a.AVG, b.AVG), dMAX: d(a.MAX, b.MAX),
+               v0: a.V, a0: a.A, v1, v1est: !!(c.start && c.start.vrestEst), a1: c.start ? null : b.A, dV: d(a.V, v1), was: a,
+               hidden: r.epoch == null ? 0 : windows.filter(w => w.from < r.start_ && w.to > p.end_).reduce((s, w) => s + w.n, 0) };
+  });
+  return all;
+}
+</script>
+<script>
+const $ = id => document.getElementById(id), esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const MINUS = '\u2212', fx = (x, n = 1) => x == null || !isFinite(x) ? '–' : (Math.abs(x) < 0.5 / 10 ** n ? 0 : x).toFixed(n).replace('-', MINUS);
+const fu = (x, n, u) => { const s = fx(x, n); return s === '–' ? s : s + u; };      // with its unit, unless there is no value
+const sg = (x, n = 1) => x == null || !isFinite(x) ? '–' : (x >= 0.5 / 10 ** n ? '+' : '') + fx(x, n);
+const dur = s => { if (s == null) return '–'; if (s < 0) return MINUS + dur(-s); if (s < 90) return s.toFixed(s > 0 && s < 9.95 ? 1 : 0) + ' s'; if (s < 5400) return (s / 60).toFixed(s < 600 ? 1 : 0) + ' min'; return s < 259200 ? (s / 3600).toFixed(1) + ' h' : (s / 86400).toFixed(1) + ' days'; };
+// dates are shown in the time zone the car was in when the file was made, not this computer's
+const loc = (e, tz, o) => new Date((e + tz) * 1000).toLocaleString(undefined, { timeZone: 'UTC', ...o });
+const tClock = (e, tz) => loc(e, tz, { hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }), tHM = (e, tz) => loc(e, tz, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+const tDay = (e, tz) => loc(e, tz, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+const tShort = (e, tz) => loc(e, tz, { day: 'numeric', month: 'short' }) + ' ' + tHM(e, tz);
+
+/* ---- workers ---- */
+const WORKER = `
+onmessage = async e => {
+  const m = e.data;
+  try {
+    if (m.type === 'analyze') {
+      const r = analyzeFile(m.file.name, m.file.size, await m.file.arrayBuffer());
+      postMessage({ id: m.id, r });
+    } else {                                                // series for the plots, joined over the run's files
+      const out = {};
+      for (const p of m.parts) {
+        const f = parseCSV(await p.file.arrayBuffer()).f;
+        for (const n in f) { const c = p.whole ? f[n] : cut(f[n], p.a - 5, p.b + 10); (out[n] ||= []).push([Float64Array.from(c.t, t => t + p.off), c.v.slice()]); }
+      }
+      const f = {}, move = [];
+      for (const n in out) {
+        let k = 0; for (const c of out[n]) k += c[0].length;
+        const t = new Float64Array(k), v = new Float64Array(k); k = 0;
+        for (const c of out[n]) { t.set(c[0], k); v.set(c[1], k); k += c[0].length; }
+        f[n] = { t, v }; move.push(t.buffer, v.buffer);
+      }
+      if (f.HV_V && f.HV_A && !m.parts[0].whole) f.NET = netSeries(f.HV_V, f.HV_A, m.a, m.b);
+      postMessage({ id: m.id, r: f }, move);
+    }
+  } catch (err) { postMessage({ id: m.id, err: String(err && err.message || err) }); }
+};`;
+let pool = null, seq = 0; const waiting = new Map();
+function startPool() {
+  if (pool) return;
+  const url = URL.createObjectURL(new Blob(['const makeReadiness = ', makeReadiness.toString(), ';\n', $('engine').textContent, WORKER], { type: 'text/javascript' }));
+  pool = Array.from({ length: Math.max(2, Math.min(4, (navigator.hardwareConcurrency || 4) - 1)) }, () => {
+    const w = new Worker(url);
+    w.onmessage = e => { const p = waiting.get(e.data.id); waiting.delete(e.data.id); e.data.err ? p.no(new Error(e.data.err)) : p.ok(e.data.r); };
+    return w;
+  });
+}
+function ask(w, msg) { return new Promise((ok, no) => { const id = ++seq; waiting.set(id, { ok, no }); w.postMessage({ ...msg, id }); }); }
+
+/* ---- choosing and reading the folder ---- */
+let entries = new Map(), FILES = [], CLOCK = [], RUNS = [], ITEMS = [], sel = null, loadNo = 0, tab = 'runs', loading = false;
+const isRun = n => /^run_.*\.csv$/i.test(n);
+function fail(msg) { $('err').textContent = msg; $('err').hidden = false; if ($('intro').hidden) $('status').textContent = msg; }
+$('open').onclick = async () => {
+  if (!window.showDirectoryPicker) { $('pick').value = ''; $('pick').click(); return; }
+  let dir;
+  try { dir = await showDirectoryPicker({ mode: 'read' }); } catch (e) { if (e.name !== 'AbortError') $('pick').click(); return; }
+  try {
+    const scan = async d => { const m = []; for await (const [n, h] of d.entries()) if (h.kind === 'file' && (isRun(n) || n === 'clock.log')) m.push({ name: n, get: () => h.getFile() }); return m; };
+    let list = await scan(dir);
+    if (!list.some(x => isRun(x.name))) { try { list = await scan(await dir.getDirectoryHandle('feh')); } catch (e) { /* no feh folder inside */ } }
+    load(list);
+  } catch (e) { fail(`Could not read that folder: ${e.message}`); }
+};
+$('pick').onchange = () => load([...$('pick').files].filter(f => isRun(f.name) || f.name === 'clock.log').map(f => ({ name: f.name, get: async () => f })));
+
+async function load(list) {
+  const runs = list.filter(x => isRun(x.name)).sort((a, b) => a.name < b.name ? 1 : -1), my = ++loadNo;    // newest first
+  $('err').hidden = true;
+  if (!runs.length) { fail('No run_*.csv files in that folder. Choose the feh folder on the card.'); return; }
+  startPool(); loading = true;
+  entries = new Map(runs.map(x => [x.name, x])); FILES = []; CLOCK = []; sel = null; series = null; bad = [];
+  const cl = list.find(x => x.name === 'clock.log');
+  if (cl) try { CLOCK = parseClockLog(await (await cl.get()).text()); } catch (e) { /* only corrects old times */ }
+  $('intro').hidden = true; $('tabs').hidden = false; showTab('runs'); $('detail').innerHTML = '<p class="mute">Reading the newest runs first…</p>';
+  let next = 0, done = 0, drawn = 0;
+  const progress = () => { $('status').textContent = `Reading ${done.toLocaleString()} of ${runs.length.toLocaleString()} files`; $('bar').style.width = 100 * done / runs.length + '%'; };
+  progress();
+  await Promise.all(pool.flatMap(w => [w, w]).map(async w => {
+    while (next < runs.length && my === loadNo) {
+      const x = runs[next++];
+      try { const r = await ask(w, { type: 'analyze', file: await x.get() }); if (my !== loadNo) return; FILES.push(r); }
+      catch (e) { if (my !== loadNo) return; bad.push(x.name); }
+      done++;
+      const now = performance.now(); if (now - drawn > 400) { drawn = now; progress(); refresh(); }
+    }
+  }));
+  if (my !== loadNo) return;
+  loading = false; $('bar').style.width = 0; $('open').textContent = 'Choose another folder';
+  refresh();
+  const mb = FILES.reduce((s, f) => s + f.size, 0) / 1e6;
+  $('status').textContent = `${RUNS.length} run${RUNS.length === 1 ? '' : 's'} from ${FILES.length.toLocaleString()} file${FILES.length === 1 ? '' : 's'} (${mb.toFixed(0)} MB)` + (bad.length ? `. ${bad.length} could not be read` : '');
+  $('status').title = bad.join('\n');
+  if (!sel) { const L = shown(), it = L.findLast(x => x.start_ != null) || L[0]; if (it) select(it.key); else $('detail').innerHTML = '<p>None of these files hold battery data. Switch the list to "All files" to see them.</p>'; }
+  if (tab === 'starts') drawStarts(); else if (tab === 'pulls') drawPulls();
+}
+let bad = [];
+function refresh() {
+  RUNS = buildRuns(FILES, CLOCK);
+  const used = new Set(RUNS.flatMap(r => r.files.map(f => f.name)));
+  for (const r of RUNS) r.key = r.files[0].name + '#' + r.idx;
+  ITEMS = [...RUNS, ...FILES.filter(f => !used.has(f.name) && f.t1 != null).map(f => ({ key: f.name, only12: true, files: [f], tz: f.tz, start_: f.unix ? f.unix + f.shift + f.t0 : null }))]
+    .sort((a, b) => (a.start_ == null) - (b.start_ == null) || (a.start_ == null ? (a.key < b.key ? -1 : 1) : a.start_ - b.start_));
+  drawList();
+  if (sel && !loading) select(sel, true);
+}
+
+/* ---- list ---- */
+const OUT = { started: '', failed: 'start failed', 'no engine': 'engine never started', joined: 'already running', 'not seen': 'engine start not seen' };
+function shown() {
+  const f = $('filter').value;
+  return ITEMS.filter(r => f === 'all' || (!r.only12 && (f === 'pack' || (f === 'failed' ? r.outcome === 'failed' : r.prev && r.prev.gap >= 21600))));
+}
+function drawList() {
+  const L = shown(); let day = null, h = [];
+  for (let i = L.length - 1; i >= 0; i--) {                 // newest at the top; undated last
+    const r = L[i]; if (r.start_ == null) continue; row(r);
+  }
+  for (const r of L) if (r.start_ == null) row(r);
+  function row(r) {
+    const d = r.start_ == null ? 'No date (logger clock was not set)' : tDay(r.start_, r.tz);
+    if (d !== day) h.push(`<div class="day">${d}</div>`); day = d;
+    const time = r.start_ == null ? '–' : tHM(r.start_, r.tz), f = r.files[0];
+    if (r.only12) h.push(`<button class="run" data-k="${esc(r.key)}"><span>${time}</span><span class="mute">12 V only</span><span class="n mute">${dur(f.t1 - f.t0)}</span></button>`);
+    else {
+      const c = r.c, o = OUT[r.outcome], sub = [r.prev && r.prev.gap >= 3600 ? `parked ${dur(r.prev.gap)}` : '', `${sg(c.net, 0)} Wh`].filter(Boolean).join(', ');
+      h.push(`<button class="run" data-k="${esc(r.key)}"><span>${time}</span><span>SOC ${fx(c.first.SOC, 0)} → ${fx(c.last.SOC, 0)}%</span><span class="n">${dur(c.dur)}</span><span class="sub">${sub}${o ? `, <span class="${r.outcome === 'failed' ? 'bad' : ''}">${o}</span>` : ''}</span></button>`);
+    }
+  }
+  $('list').innerHTML = h.join(''); $('count').textContent = L.length.toLocaleString();
+  mark();
+}
+function mark(scroll) { for (const b of $('list').querySelectorAll('.run')) { const on = b.dataset.k === sel; b.classList.toggle('sel', on); if (on) { b.setAttribute('aria-current', 'true'); if (scroll) b.scrollIntoView({ block: 'nearest' }); } else b.removeAttribute('aria-current'); } }
+$('list').onclick = e => { const b = e.target.closest('.run'); if (b) select(b.dataset.k); };
+$('filter').onchange = () => { drawList(); mark(true); };
+const order = () => [...$('list').querySelectorAll('.run')].map(b => b.dataset.k);
+function step(d) { const o = order(), i = o.indexOf(sel), k = o[i < 0 ? 0 : i + d]; if (k) select(k); }
+addEventListener('keydown', e => {
+  if (tab !== 'runs' || e.metaKey || e.ctrlKey || e.altKey || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) return;
+  if (e.key === 'ArrowLeft') { step(1); e.preventDefault(); } else if (e.key === 'ArrowRight') { step(-1); e.preventDefault(); }
+});
+
+/* ---- one run ---- */
+function select(key, keep) {
+  const r = ITEMS.find(x => x.key === key); if (!r) return;
+  const same = keep && sel === key && series && series.key === key;
+  sel = key; mark(true);
+  drawDetail(r);
+  if (same) buildPlots(r); else loadSeries(r);
+}
+const kv = (k, v, c = '') => `<tr class="${c}"><th>${k}</th><td>${v}</td></tr>`;
+function drawDetail(r) {
+  const f = r.files[0], o = order(), i = o.indexOf(r.key);
+  const names = r.files.length > 1 ? `${esc(f.name)} and ${r.files.length - 1} more` : esc(f.name);
+  const nav = `<span class="nav"><button id="older" ${i < 0 || i >= o.length - 1 ? 'disabled' : ''} title="Left arrow key">Older</button><button id="newer" ${i <= 0 ? 'disabled' : ''} title="Right arrow key">Newer</button></span>`;
+  const title = `<div class="title"><h2>${r.start_ == null ? 'Undated run' : `${tDay(r.start_, r.tz)}, ${tClock(r.start_, r.tz)}`}</h2><span class="mute small" title="${esc(r.files.map(x => x.name).join('\n'))}">${names}</span>${nav}</div>`;
+  let cards = '';
+  if (r.only12) cards = `<div class="card"><h2>This file</h2><table class="kv">${kv('Length', dur(f.t1 - f.t0))}${kv('12 V range', `${fx(f.v12[0], 2)} to ${fx(f.v12[1], 2)} V`)}</table><p class="note">The car was off, so the battery module did not answer.</p></div>`;
+  else cards = cardRun(r) + cardPark(r) + cardStart(r) + cardPulls(r);
+  $('detail').innerHTML = `${title}<div class="cards">${cards}</div><div class="pbar"><span class="seg" id="zoom"></span><span class="mute small" id="cursor">Drag across a plot to zoom in, double-click to zoom out.</span></div><div id="plots"><p class="mute">Reading the file…</p></div>`;
+  $('older').onclick = () => step(1); $('newer').onclick = () => step(-1);
+  const pb = $('detail').querySelector('[data-pull]');
+  if (pb) pb.onclick = () => { if (!series || series.key !== r.key) return; const [t, n] = pb.dataset.pull.split(',').map(Number); setView([t - 5, t + n + 5], r); document.querySelector('.pbar').scrollIntoView({ block: 'start' }); };
+  if (!r.only12) $('detail').querySelectorAll('[data-go]').forEach(b => b.onclick = () => { $('filter').value = 'pack'; drawList(); select(b.dataset.go); });
+}
+function cardRun(r) {
+  const c = r.c, t = c.tot, notes = [], part = (n, z) => `<tr><th>${n}</th><td>${dur(z.s)}</td><td>${fx(z.outWh, 0)}</td><td>${fx(z.inWh, 0)}</td><td>${sg(z.inWh - z.outWh, 0)}</td></tr>`;
+  const miss = c.missing_s;
+  if (miss > 5) notes.push(['warn', `${dur(miss)} of battery data is missing (${fx(100 * miss / c.dur, 0)}% of the run), so the energy totals are incomplete.`]);
+  if (c.noV_s > 5) notes.push(['warn', `No pack voltage for ${dur(c.noV_s)}. That time counts towards Ah but not Wh.`]);
+  if (c.frozen_s > 0) notes.push(['warn', `The current reading was stuck for ${dur(c.frozen_s)}, so energy may be off.`]);
+  if (!c.hasSpeed) notes.push(['', 'Speed was not logged in this run, so stopped and moving time cannot be separated.']);
+  if (r.shift > CFG.clock_warn_s) notes.push(['', `The logger's clock was ${dur(r.shift)} slow. Times here are corrected from clock.log.`]);
+  else if (r.late) notes.push(['warn', `The logger's clock may have been up to ${dur(r.late)} slow, so times here could be early.`]);
+  if (r.window) notes.push(['', `The logger's clock was not set. Its firmware version puts this run ${isFinite(r.window.from) ? 'after ' + tShort(r.window.from, FILES.find(f => f.tz)?.tz || 0) : ''}${isFinite(r.window.to) ? ' and before ' + tShort(r.window.to, FILES.find(f => f.tz)?.tz || 0) : ''}.`]);
+  return `<div class="card"><h2>This run</h2><table class="kv">
+    ${kv('Net into the pack', `${sg(c.net, 0)} Wh`, 'lead')}${kv('Net charge', `${sg(c.netAh, 2)} Ah`)}
+    ${kv('Duration', dur(c.dur) + (c.hasRpm ? ` <span class="mute">(engine on ${dur(c.engine_s)})</span>` : ''))}${c.km > 0.1 ? kv('Distance, from speed', `${fx(c.km / 1.609344)} mi`) : ''}
+    ${kv('Pack voltage range', `${fx(c.vmin, 0)} to ${fx(c.vmax, 0)} V`)}${kv('Peak discharge, charge', `${fx(c.amax, 0)} A, ${fx(-c.amin, 0)} A`)}</table>
+    <table class="kv" style="margin-top:8px"><thead><tr><th></th><th>Time</th><th>Out Wh</th><th>In Wh</th><th>Net Wh</th></tr></thead><tbody>
+    ${c.hasSpeed ? part('Stopped', c.idle) + part('Moving', c.moving) + (c.unknown.s > 2 ? part('Speed unknown', c.unknown) : '') : ''}${part('Total', t)}
+    <tr><th>Total, Ah</th><td></td><td>${fx(t.outAh, 2)}</td><td>${fx(t.inAh, 2)}</td><td>${sg(c.netAh, 2)}</td></tr></tbody></table>
+    ${notes.map(n => `<p class="note ${n[0]}">${n[1]}</p>`).join('')}</div>`;
+}
+function cardPark(r) {
+  const p = r.prev, c = r.c, b = c.first;
+  const row = (n, x, y, d, u, k) => `<tr><th>${n}</th><td>${x}</td><td>${y}</td><td>${d}${u}</td></tr>`;
+  if (!p) return `<div class="card"><h2>Since the last stop</h2><table class="kv">${kv('SOC at key-on', fx(b.SOC) + '%')}${kv('Weakest, average, strongest', `${fx(b.MIN, 0)}, ${fx(b.AVG, 0)}, ${fx(b.MAX, 0)}%`)}</table><p class="note">${r.start_ == null ? 'This run has no date, so the stop before it is not known.' : loading ? 'Still reading earlier files.' : 'No earlier run to compare with.'}</p></div>`;
+  const notes = [], w = p.was, v1 = fu(p.v1, 0, ' V') + (p.v1est ? '*' : '');
+  notes.push(['', 'SOC usually keeps its stored value while parked and is only corrected after a heavy load such as the crank. A change here is not a true measure of charge lost.']);
+  if (p.v1est) notes.push(['', '* No reading before the load, so this is estimated from the crank.']);
+  if (p.a0 != null && Math.abs(p.a0) > CFG.rest_a) notes.push(['', `The pack was ${p.a0 > 0 ? 'supplying' : 'taking'} ${fx(Math.abs(p.a0))} A at the last stop, which shifts that voltage.`]);
+  if (p.over > CFG.clock_warn_s) notes.push(['warn', `The logger's clock was wrong around then: the parked time could be up to ${dur(p.over)} shorter.`]);
+  if (p.under > CFG.clock_warn_s) notes.push(['warn', `The logger's clock was wrong around then: the parked time could be up to ${dur(p.under)} longer.`]);
+  if (p.hidden && p.gap > 600) notes.push(['warn', `${p.hidden} undated file${p.hidden > 1 ? 's' : ''} with battery data could belong in this gap, so the car may have been driven in between.`]);
+  if (loading) notes.push(['warn', 'Still reading files, so the previous run may change.']);
+  return `<div class="card"><h2>Since the last stop</h2><table class="kv">${kv('Parked', dur(p.gap), 'lead')}</table>
+    <table class="kv"><thead><tr><th></th><th>Last stop</th><th>Key-on</th><th>Change</th></tr></thead><tbody>
+    ${row('SOC', fu(w.SOC, 1, '%'), fu(b.SOC, 1, '%'), sg(p.dSOC), '')}${row('Weakest module', fu(w.MIN, 0, '%'), fu(b.MIN, 0, '%'), sg(p.dMIN, 0), '')}
+    ${row('Average', fu(w.AVG, 0, '%'), fu(b.AVG, 0, '%'), sg(p.dAVG, 0), '')}${row('Strongest module', fu(w.MAX, 0, '%'), fu(b.MAX, 0, '%'), sg(p.dMAX, 0), '')}
+    ${row('Pack voltage', fx(p.v0, 0) + ' V', v1, sg(p.dV, 0), p.dV == null ? '' : ' V')}</tbody></table>
+    ${notes.map(n => `<p class="note ${n[0]}">${n[1]}</p>`).join('')}<p class="note"><button data-go="${esc(RUNS[p.id].key)}">Open the run before</button></p></div>`;
+}
+const HELD = { time: 'the 45 s minimum', voltage: '15 s without the voltage being low for the load', SOC: 'SOC to reach 40%' };
+function tileRows(s) {                                      // the live Start-up tile at this start
+  const w = s.tile; if (!w) return '';
+  const said = w.shut === 0 ? '<span class="bad">Stop, still shut down from the last attempt</span>' : w.shut != null ? `<span class="bad">Stop, shut down after ${dur(w.shut)}</span>` : w.level === 'ok' ? 'Ready straight away' : `${w.gentle == null ? '' : `Drive gently after ${dur(w.gentle)}, `}${w.ready != null ? `${w.gentle == null ? 'R' : 'r'}eady after ${dur(w.ready)}` : `not ready yet when the log ended, ${dur(w.seen)} in`}`;
+  const early = s.moved == null || w.level === 'ok' ? '' : (w.gentle == null ? s.moved < w.seen || w.shut != null : s.moved < w.gentle) ? 'while it said wait' : w.ready == null || s.moved < w.ready ? 'while it said drive gently' : '';
+  return kv('<span title="Replayed with the same rules as the live dashboard. Times count from the engine start.">Start-up tile</span>', said, 'sep') + (w.why.length ? kv('It would have warned about', esc(w.why.join(', '))) : '') + (w.held ? kv('Waited longest for', HELD[w.held]) : '') +
+    (s.moved == null ? '' : kv('You moved off after', dur(s.moved) + (early ? ` <span class="${early.endsWith('wait') ? 'warn' : 'mute'}">${early}</span>` : '')));
+}
+function cardStart(r) {
+  const c = r.c, s = c.start, g = c.charge, notes = [];
+  const chg = g.at == null ? kv('Used, charging never began', `${fx(g.wh)} Wh`) : kv('Used before charging began', `${fx(g.wh)} Wh <span class="mute">in ${dur(g.at - c.a)}</span>`);
+  if (!s) return `<div class="card"><h2>Engine start</h2><p>${{ joined: 'The engine was already running or the car already on when logging began.', 'no engine': 'The car was switched on but the engine never started.', 'not seen': 'The engine start was not captured.' }[r.outcome] || ''}</p>${r.outcome === 'joined' ? '' : `<table class="kv">${chg}</table>`}</div>`;
+  if (s.est) notes.push('Engine speed was not logged in this run, so the crank is placed at the first heavy discharge.');
+  if (s.missed) notes.push('Battery data began after the engine was already turning. The true low point may have been lower.');
+  if (s.vrestEst) notes.push('* No unloaded reading before the crank. This is the voltage the crank readings point to at 0 A.');
+  if (s.failed) notes.push(`The hybrid system shut down ${dur(Math.max(0, c.shut - s.at))} after the engine began to turn.`);
+  return `<div class="card"><h2>Engine start${s.failed ? ' <span class="bad">failed</span>' : ''}</h2><table class="kv">
+    ${kv('Lowest voltage in the crank', `${fx(s.vmin, 0)} V`, 'lead')}${kv('Current then, and peak', `${fx(s.aAtMin, 0)} A, ${fx(s.amax, 0)} A`)}
+    ${kv('Voltage before load', `${fx(s.vrest, 0)} V${s.vrestEst ? '*' : ''}`)}
+    ${kv('<span title="Least-squares fit of voltage against current, 2 s before to 3 s after the start. Same as the live dashboard.">Sag, fitted</span>', fu(s.R, 2, ' V/A'))}${kv('<span title="Voltage before load minus lowest voltage, divided by the current at that moment.">Sag at the lowest point</span>', fu(s.Rmin, 2, ' V/A'))}
+    ${kv('Largest module spread', spreadTxt(s.dmv, s.dmvOver))}
+    ${kv('SOC before the crank', fu(s.soc0, 1, '%'), 'sep')}${kv('SOC 10 s after', fu(s.soc10, 1, '%'))}${kv('SOC 60 s after', fu(s.soc60, 1, '%'))}
+    ${chg.replace('class=""', 'class="sep"')}
+    ${tileRows(s)}
+    ${kv('Engine start', (r.start_ == null ? '' : tClock(r.epoch + s.at, r.tz) + ', ') + `${dur(s.at - c.a)} after key-on`)}${kv('Battery, coolant', `${fu(c.first.temp, 0, ' °C')}, ${fu(c.first.ect, 0, ' °C')}`)}</table>
+    ${notes.map(n => `<p class="note">${n}</p>`).join('')}</div>`;
+}
+
+/* Only for runs that had any. The worst pull is the one with the largest spread; a rolled-over reading counts as largest. */
+const spreadTxt = (v, over) => v == null ? '–' : over ? '2.5 V or more' : fx(v, 2) + ' V';
+const pullRank = q => (q[5] ? 10 : 0) + (q[3] ?? -1), worstPull = P => P.reduce((a, q) => pullRank(q) > pullRank(a) || (pullRank(q) === pullRank(a) && q[6] < a[6]) ? q : a);
+function cardPulls(r) {
+  const P = r.c.pulls; if (!P.length) return '';
+  const w = worstPull(P), rank = pullRank, n = P.filter(q => q[5] || q[3] >= CFG.spread_v).length;
+  const L = r.low, notes = [`A hard pull is over ${CFG.pull_on_a} A for ${CFG.pull_s} s or more, peaking at ${CFG.pull_a} A or more. Spread is the gap between the highest and lowest module voltage.`];
+  if (P.some(q => q[5])) notes.push('The car\'s spread reading starts again from 0 above 2.56 V, so the true figure can be higher than 2.5 V.');
+  if (L && L.maybe) notes.push(`${L.maybe} undated run${L.maybe > 1 ? 's' : ''} that recharged the pack from low could be more recent.`);
+  const low = !L ? '–' : L.self ? 'this run' : `${dur(L.gap)} earlier`;
+  return `<div class="card wide"><h2>Hard pulls</h2><div class="cols">
+    <table class="kv">${kv('Worst module spread', `<span class="${rank(w) >= CFG.spread_v ? 'warn' : ''}">${spreadTxt(w[3], w[5])}</span>`, 'lead')}${kv('Pulls reaching 1 V', `${n} of ${P.length}`)}
+      ${kv(`<span title="Last key-on below ${CFG.low_soc}% SOC that was followed by at least ${CFG.low_ah} Ah of net charge.">Last recharged from low SOC</span>`, low)}</table>
+    <table class="kv">${kv('Worst pull', r.start_ == null ? `${dur(w[0] - r.c.a)} after key-on` : tClock(r.epoch + w[0], r.tz))}${kv('Peak current, length', `${fx(w[2], 0)} A, ${fx(w[1])} s`)}${kv('Lowest pack voltage', fu(w[6], 0, ' V'))}${kv('Weakest module SOC', fu(w[7], 0, '%'))}${kv('Battery temperature', fu(w[8], 0, ' °C'))}</table>
+    <div>${notes.map(t => `<p class="note">${t}</p>`).join('')}<p class="note"><button data-pull="${w[0]},${w[1]}">Show the worst pull</button></p></div></div></div>`;
+}
+
+/* ---- plots ---- */
+let series = null, view = null, full = null, PL = [];
+async function loadSeries(r) {
+  const key = r.key, my = loadNo; series = null; PL = [];
+  try {
+    const parts = await Promise.all(r.only12 ? [entries.get(r.files[0].name).get().then(file => ({ file, whole: true, off: 0 }))] :
+      r.parts.map(p => entries.get(p.file.name).get().then(file => ({ file, a: p.c.a, b: p.c.b, off: p.off }))));
+    const f = await ask(pool[seq % pool.length], { type: 'series', parts, a: r.only12 ? 0 : r.c.a, b: r.only12 ? 0 : r.c.b });
+    if (sel !== key || my !== loadNo) return;
+    series = { key, f }; buildPlots(r, true);
+  } catch (e) {
+    if (sel === key) $('plots').innerHTML = `<p class="bad">Could not read this file (${esc(e.message)}). If the card was taken out, put it back and choose the folder again.</p>`;
+  }
+}
+const k = 1e-3, PLOTS = [
+  ['Pack voltage', 'V', 0, [['HV_V', 'Pack', 1]]],
+  ['Pack current, + is discharge', 'A', 1, [['HV_A', 'Current', 1]], { zero: 1 }],
+  ['Module voltage spread (restarts at 0 above 2.56 V)', 'V', 2, [['DEL_MOD_V', 'Spread', 1]], { zero: 1 }],
+  ['State of charge', '%', 1, [['SOC', 'SOC', 1], ['MIN_SOC', 'Weakest', 2], ['AVG_SOC', 'Average', 3], ['MAX_SOC', 'Strongest', 4]], { soc: 1 }],
+  ['Net energy into the pack', 'Wh', 0, [['NET', 'Net', 1]], { zero: 1 }],
+  ['Engine speed', 'rpm', 0, [['RPM', 'Engine', 1]], { zero: 1 }],
+  ['Vehicle speed', 'km/h', 0, [['VSS', 'Speed', 1]], { zero: 1 }],
+  ['12 V supply', 'V', 2, [['VBAT_12V', '12 V', 1]]],
+  ['Power limits', 'kW', 1, [['DISCHRG_LMT', 'Discharge', 1], ['MAX_CHRG', 'Charge', 2]], { zero: 1, mul: k }],
+  ['Battery temperature', '°C', 0, [['AVG_TEMP', 'Average', 1], ['MIN_TEMP', 'Coolest', 2], ['MAX_TEMP', 'Hottest', 3]]],
+  ['Other temperatures', '°C', 0, [['ECT', 'Coolant', 1], ['IAT', 'Intake', 2], ['AAT', 'Outside', 3], ['EVAP_TEMP', 'Battery cooler', 4]]],
+  ['Engine load and throttle', '%', 0, [['LOAD', 'Load', 1], ['TP', 'Throttle', 2]], { zero: 1 }],
+  ['Hybrid status codes', '', 0, [['HEV_VEHSTAT', 'Vehicle', 1], ['BATPAC_STAT', 'Pack', 2]], { zero: 1 }],
+];
+function buildPlots(r, reset) {
+  const F = series.f, c = r.c; let a = Infinity, b = -Infinity;
+  if (c) { a = c.a - 1; b = c.b + 1; } else for (const n in F) if (F[n].t.length) { a = Math.min(a, F[n].t[0]); b = Math.max(b, F[n].t.at(-1)); }
+  full = [a, b]; if (reset || !view) view = [a, b];
+  const M = F.MIN_SOC, filled = t => { const v = valAt(M, t + 1e-3); return v == null || v > 0; };
+  PL = []; $('plots').innerHTML = '';
+  for (const [name, unit, dp, sigs, o = {}] of PLOTS) {
+    const ss = sigs.filter(x => F[x[0]] && F[x[0]].t.length).map(([n, label, col]) => {
+      let { t, v } = F[n];
+      if (o.soc) { const I = [...t.keys()].filter(i => v[i] > 0 && (n === 'SOC' || filled(t[i]))); t = Float64Array.from(I, i => t[i]); v = Float64Array.from(I, i => v[i]); }   // zeros are "not read yet"
+      if (o.mul) v = v.map(x => x * o.mul);
+      const d = []; for (let i = 1; i < Math.min(t.length, 400); i++) d.push(t[i] - t[i - 1]);
+      return { t, v, label, col, gap: Math.max(2.5, 4 * (median(d) || 0)) };
+    }).filter(s => s.t.length);
+    if (!ss.length) continue;
+    const el = document.createElement('div'); el.className = 'plot';
+    el.innerHTML = `<div class="hd"><b>${name}</b>${ss.map(s => `<span class="lg">${ss.length > 1 ? `<i style="background:var(--s${s.col})"></i>${s.label} ` : ''}<span class="rv"></span></span>`).join('')}</div><canvas aria-label="${name} over time"></canvas><div class="cur"></div><div class="band"></div>`;
+    $('plots').append(el);
+    const p = { el, cv: el.querySelector('canvas'), cur: el.querySelector('.cur'), band: el.querySelector('.band'), rv: [...el.querySelectorAll('.rv')], ss, unit, dp, o };
+    PL.push(p); wire(p, r);
+  }
+  const z = [['Whole run', full]];
+  if (c && c.start) z.push(['Crank', [c.start.at - 5, c.start.at + 10]]);
+  if (c) z.push(['First 2 minutes', [c.a - 1, c.a + 120]]);
+  $('zoom').innerHTML = z.map((x, i) => `<button data-i="${i}">${x[0]}</button>`).join('');
+  $('zoom').onclick = e => { const b = e.target.closest('button'); if (b) setView(z[b.dataset.i][1], r); };
+  $('zoom').hidden = z.length < 2; PL.z = z;
+  setView(view, r);
+}
+function setView(v, r) {
+  const a = Math.max(full[0], v[0]), b = Math.min(full[1], v[1]); if (b - a < 0.2) return;
+  view = [a, b];
+  [...$('zoom').children].forEach((x, i) => { const w = PL.z[i][1]; x.classList.toggle('sel', Math.abs(Math.max(full[0], w[0]) - a) < 0.01 && Math.abs(Math.min(full[1], w[1]) - b) < 0.01); });
+  for (const p of PL) drawPlot(p, r);
+}
+const LEFT = 46, BOT = 18;
+function niceStep(span, n) { const s = span / n, e = 10 ** Math.floor(Math.log10(s)); return e * [1, 2, 2.5, 5, 10].find(m => m * e >= s * 0.999); }
+const TS = [0.1, 0.2, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 14400, 43200, 86400, 172800, 604800, 1209600];
+const el_ = s => { const n = s < 0 ? MINUS : ''; s = Math.abs(s); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, q = (s % 60); const ss = (view[1] - view[0] < 5 ? q.toFixed(1).padStart(4, '0') : String(Math.floor(q)).padStart(2, '0')); return n + (h ? `${h}:${String(m).padStart(2, '0')}` : m) + ':' + ss; };
+function ctx2(cv) { const d = devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight; cv.width = w * d; cv.height = h * d; const g = cv.getContext('2d'); g.scale(d, d); g.font = '11px system-ui'; return [g, w, h]; }
+function drawPlot(p, r) {
+  const [g, w, h] = ctx2(p.cv), [a, b] = view, X = t => LEFT + (t - a) / (b - a) * (w - LEFT - 4), H = h - BOT;
+  let lo = Infinity, hi = -Infinity;
+  for (const s of p.ss) { const i = Math.max(0, idxAt(s.t, a)), j = Math.min(s.t.length - 1, idxAt(s.t, b) + 1); for (let q = i; q <= j; q++) { if (s.v[q] < lo) lo = s.v[q]; if (s.v[q] > hi) hi = s.v[q]; } }
+  if (lo > hi) { lo = 0; hi = 1; }
+  if (p.o.zero) { lo = Math.min(lo, 0); hi = Math.max(hi, 0); }
+  if (hi - lo < 10 ** -p.dp) { const m = (hi + lo) / 2, e = Math.max(0.5 * 10 ** -p.dp, 0.5); lo = p.o.zero && lo === 0 ? 0 : m - e; hi = m + e; }
+  const st = niceStep(hi - lo, 3); lo = p.o.zero && lo < 0 && -lo < 0.12 * st ? -0.12 * st : Math.floor(lo / st + 1e-9) * st; hi = Math.ceil(hi / st - 1e-9) * st;   // a hair below zero does not need a whole step
+  const Y = v => 5 + (hi - v) / (hi - lo) * (H - 10), grid = css('--grid'), mute = css('--mute');
+  g.lineWidth = 1; g.fillStyle = mute; g.textAlign = 'right'; g.textBaseline = 'middle';
+  const dec = Math.max(0, -Math.floor(Math.log10(st) + 1e-9) + (/^2\.5/.test((st / 10 ** Math.floor(Math.log10(st) + 1e-9)).toFixed(1)) ? 1 : 0));
+  for (let v = Math.ceil(lo / st - 1e-9) * st; v <= hi + st / 2; v += st) { const y = Math.round(Y(v)) + 0.5; g.strokeStyle = p.o.zero && lo < 0 && Math.abs(v) < st / 1e3 ? mute : grid; g.beginPath(); g.moveTo(LEFT, y); g.lineTo(w, y); g.stroke(); g.fillText(fx(v, dec), LEFT - 6, y); }
+  // time axis: clock time when the run has a date, else time since key-on
+  const base = r.start_ == null ? (r.c ? r.c.a : 0) : -(((r.only12 ? r.files[0].unix + r.files[0].shift : r.epoch) + r.tz) % 86400), step = TS.find(s => (b - a) / s <= (w - LEFT) / 85) || 1209600;
+  g.textAlign = 'center'; g.textBaseline = 'alphabetic';
+  for (let t = Math.ceil((a - base) / step) * step + base; t <= b; t += step) {
+    const x = X(t); g.strokeStyle = grid; g.beginPath(); g.moveTo(x, 5); g.lineTo(x, H); g.stroke();
+    if (x > LEFT + 18 && x < w - 22) g.fillText(r.start_ == null ? el_(t - base) : clockLabel(t - base, step), x, h - 4);
+  }
+  g.save(); g.beginPath(); g.rect(LEFT, 0, w - LEFT, H + 1); g.clip();
+  const c = r.c, marks = c ? [c.start && [c.start.at, 'engine start'], c.charge.at != null && c.charge.at > c.a + 0.5 && [c.charge.at, 'charging begins'], c.start && c.start.tile && c.start.tile.ready != null && c.start.tile.level !== 'ok' && [c.start.at + c.start.tile.ready, 'tile: ready'], c.start && c.start.tile && c.start.tile.level !== 'ok' && c.start.tile.gentle != null && (c.start.tile.ready == null || c.start.tile.ready - c.start.tile.gentle > 60) && [c.start.at + c.start.tile.gentle, 'tile: drive gently']].filter(Boolean) : [];
+  marks.forEach(([t, txt], i) => { const x = X(t); if (x < LEFT || x > w) return; g.strokeStyle = mute; g.setLineDash([3, 3]); g.beginPath(); g.moveTo(x, 0); g.lineTo(x, H); g.stroke(); g.setLineDash([]);
+    if (p === PL[0]) { const right = x > w - 90; g.textAlign = right ? 'right' : 'left'; g.fillText(txt, x + (right ? -4 : 4), i ? H - 4 : 13); } });
+  g.lineWidth = 1.5; g.lineJoin = 'round';
+  for (const s of p.ss.slice().reverse()) {
+    g.strokeStyle = css('--s' + s.col); g.beginPath();
+    const i0 = Math.max(0, idxAt(s.t, a)), i1 = Math.min(s.t.length - 1, idxAt(s.t, b) + 1), dense = i1 - i0 > (w - LEFT) * 3;
+    let pen = false, px = null, mn, mx, last;
+    const flush = () => { if (px == null) return; const x = px + 0.5; if (pen) g.lineTo(x, Y(mn)); else g.moveTo(x, Y(mn)); if (mx !== mn) g.lineTo(x, Y(mx)); g.lineTo(x, Y(last)); pen = true; px = null; };
+    for (let q = i0; q <= i1; q++) {
+      if (q > i0 && s.t[q] - s.t[q - 1] > s.gap) { if (dense) flush(); pen = false; }
+      const x = X(s.t[q]), v = s.v[q];
+      if (!dense) { if (pen) g.lineTo(x, Y(v)); else { g.moveTo(x - 0.5, Y(v)); g.lineTo(x, Y(v)); pen = true; } continue; }
+      const ix = Math.floor(x); if (ix !== px) { flush(); px = ix; mn = mx = v; } if (v < mn) mn = v; if (v > mx) mx = v; last = v;
+    }
+    if (dense) flush(); g.stroke();
+  }
+  g.restore(); p.X = X; p.w = w;
+}
+const clockLabel = (s, step) => { s = ((s % 86400) + 86400) % 86400; const z = n => String(n).padStart(2, '0'); return `${z(Math.floor(s / 3600))}:${z(Math.floor(s / 60) % 60)}` + (step < 60 ? ':' + (step < 1 ? (s % 60).toFixed(1).padStart(4, '0') : z(Math.round(s % 60))) : ''); };
+function wire(p, r) {
+  const at = e => { const q = p.cv.getBoundingClientRect(); return view[0] + Math.max(0, Math.min(1, (e.clientX - q.left - LEFT) / (q.width - LEFT - 4))) * (view[1] - view[0]); };
+  let from = null; const ox = () => p.cv.offsetLeft;
+  p.cv.onpointerdown = e => { if (e.button === 0 && e.pointerType !== 'touch') { from = at(e); p.cv.setPointerCapture(e.pointerId); } };
+  p.cv.onpointermove = e => {
+    const t = at(e); cursor(t, r);
+    if (from != null) for (const q of PL) { const x0 = q.X(Math.min(from, t)), x1 = q.X(Math.max(from, t)); q.band.style.cssText = `display:block;left:${ox() + x0}px;width:${x1 - x0}px`; }
+  };
+  const end = e => { if (from == null) return; const t = at(e), f = from; from = null; for (const q of PL) q.band.style.display = 'none'; if (Math.abs(p.X(t) - p.X(f)) > 6) setView([Math.min(f, t), Math.max(f, t)], r); };
+  p.cv.onpointerup = end; p.cv.onpointercancel = () => { from = null; for (const q of PL) q.band.style.display = 'none'; };
+  p.cv.ondblclick = () => setView(full, r);
+  p.cv.onpointerleave = () => { if (from == null) cursor(null, r); };
+}
+function cursor(t, r) {
+  for (const p of PL) {
+    p.cur.style.display = t == null ? 'none' : 'block'; if (t != null) p.cur.style.left = p.cv.offsetLeft + p.X(t) + 'px';
+    p.ss.forEach((s, i) => { const j = t == null ? -1 : idxAt(s.t, t); p.rv[i].textContent = j < 0 || t - s.t[j] > s.gap * 2 ? '' : `${fx(s.v[j], p.dp)} ${p.unit}`; });
+  }
+  const c = r.c, z = c ? c.a : 0, e = r.only12 ? r.files[0].unix + r.files[0].shift : r.epoch;
+  $('cursor').textContent = t == null ? 'Drag across a plot to zoom in, double-click to zoom out.' : `${r.start_ == null ? '' : tClock(e + t, r.tz) + ', '}${el_(t - z)} after ${c ? 'key-on' : 'boot'}`;
+}
+
+/* ---- every engine start, compared ---- */
+const never = r => r.c.start.tile?.shut != null;            // the tile said stop: no time to plot, but it must not vanish
+const COLS = [
+  ['Parked', 'h', 1, r => r.prev ? r.prev.gap / 3600 : null], ['SOC at last stop', '%', 1, r => r.prev?.was.SOC], ['SOC at key-on', '%', 1, r => r.c.start.soc0, 1], ['SOC change while parked', '', 1, r => r.prev?.dSOC],
+  ['Weakest module', '%', 0, r => r.c.first.MIN], ['Strongest module', '%', 0, r => r.c.first.MAX],
+  ['SOC 10 s after', '%', 1, r => r.c.start.soc10], ['SOC 60 s after', '%', 1, r => r.c.start.soc60],
+  ['Voltage before load', 'V', 0, r => r.c.start.vrest, 1], ['Lowest in the crank', 'V', 0, r => r.c.start.vmin, 1], ['Sag, fitted', 'V/A', 2, r => r.c.start.R, 1], ['Sag at lowest', 'V/A', 2, r => r.c.start.Rmin],
+  ['Peak current', 'A', 0, r => r.c.start.amax], ['Module spread', 'V', 2, r => r.c.start.dmv, 1], ['Used before charging', 'Wh', 1, r => r.c.charge.at == null ? null : r.c.charge.wh, 1], ['Time to charging', 's', 0, r => r.c.charge.at == null ? null : r.c.charge.at - r.c.a],
+  ['Tile: drive gently after', 's', 0, r => r.c.start.tile?.gentle, 1, never], ['Tile: ready after', 's', 0, r => r.c.start.tile?.ready, 1, never], ['Moved off after', 's', 0, r => r.c.start.moved],
+  ['Battery', '°C', 0, r => r.c.first.temp],
+];
+let sort = [-1, -1], minPark = 6, split = '';
+const rough = r => r.c.start.est || r.c.start.missed || r.c.start.vrestEst;
+// the split is typed as the car's local time, so it is compared with each run's own local time
+const splitAt = () => split ? Date.parse(split + 'Z') / 1000 : null, after = r => r.start_ + r.tz >= splitAt();
+function startRows() { return RUNS.filter(r => r.c.start && (minPark === 0 || (r.prev && r.prev.gap >= minPark * 3600))); }
+function drawStarts() {
+  const R = startRows(), D = R.filter(r => r.start_ != null), box = $('starts');
+  const opt = [[0, 'any time'], [1, '1 hour or more'], [6, '6 hours or more'], [12, '12 hours or more'], [24, '24 hours or more']].map(o => `<option value="${o[0]}" ${o[0] === minPark ? 'selected' : ''}>${o[1]}</option>`).join('');
+  box.innerHTML = `<div class="filters"><label>Parked <select id="park">${opt}</select></label><label>Compare before and after <input type="datetime-local" id="split" value="${split}"></label>
+    <span class="key"><span>● measured</span><span>○ partly estimated</span><span class="bad">✕ failed start</span></span><span class="spacer"></span><button id="csv" ${R.length ? '' : 'disabled'}>Save table as CSV</button></div>
+    <div id="cmp"></div><div class="trends" id="trends"></div><div class="card" style="padding:0"><div class="scroll"><table class="tbl" id="tbl"></table></div></div>
+    <p class="note">SOC usually keeps its stored value while parked and is only corrected after a heavy load such as the crank, so the change while parked is not a true measure of charge lost. Module spread cannot read above 2.56 V, so values near 2.5 V may be higher in truth. The two tile times are when the live Start-up tile would have said drive gently and ready, counted from the engine start; 3 s means it saw no problem, never (✕ at the top of the charts) means the hybrid shut down first, and – means the log ended first. ${minPark ? 'Undated starts are left out unless the stop before them is known.' : ''}</p>`;
+  $('park').onchange = e => { minPark = +e.target.value; drawStarts(); }; $('split').onchange = e => { split = e.target.value; drawStarts(); }; $('csv').onclick = () => saveCSV(R);
+  if (split) {
+    const A = D.filter(r => !after(r)), B = D.filter(after), rows = COLS.map(([n, u, dp, get]) => { const a = median(A.map(get)), b = median(B.map(get)); return `<tr><td>${n}${u ? ', ' + u : ''}</td><td></td><td>${fx(a, dp)}</td><td>${fx(b, dp)}</td><td>${a == null || b == null ? '–' : sg(b - a, dp)}</td></tr>`; }).join('');
+    const nf = X => X.filter(r => r.c.start.failed).length;
+    $('cmp').innerHTML = `<div class="card" style="margin-bottom:12px;max-width:620px"><h2>Typical start before and after ${esc(split.replace('T', ' '))}</h2><table class="tbl"><thead><tr><th>Median</th><th></th><th>Before (${A.length})</th><th>After (${B.length})</th><th>Change</th></tr></thead><tbody>${rows}<tr><td>Failed starts</td><td></td><td>${nf(A)}</td><td>${nf(B)}</td><td></td></tr></tbody></table>${Math.min(A.length, B.length) < 5 ? '<p class="note warn">Fewer than 5 starts on one side, so one unusual start can swing these figures.</p>' : ''}<p class="note">Temperature, time parked and SOC also change these figures. Check they are similar on both sides.</p></div>`;
+  }
+  if (D.length) for (const c of COLS.filter(c => c[4])) trend(c, D); else $('trends').innerHTML = `<p class="mute">${loading ? 'Still reading files…' : 'No starts match. Choose a shorter parked time.'}</p>`;
+  table(R);
+}
+function trend([name, unit, dp, get, , nvr], D) {
+  const el = document.createElement('div'); el.className = 'trend'; el.innerHTML = `<div class="hd"><b>${name}</b><span class="mute">${unit}</span></div><canvas aria-label="${name} at each start. The table below has the values."></canvas>`; $('trends').append(el);
+  const cv = el.querySelector('canvas'), [g, w, h] = ctx2(cv), all = D.map(r => ({ r, v: get(r), nv: !!nvr && get(r) == null && nvr(r) })), P = all.filter(p => p.v != null), N = all.filter(p => p.nv); if (!P.length) return;
+  let a = Math.min(...D.map(r => r.start_)), b = Math.max(...D.map(r => r.start_)); const pad = Math.max(43200, (b - a) * 0.03); a -= pad; b += pad;
+  let lo = Math.min(...P.map(p => p.v)), hi = Math.max(...P.map(p => p.v)); if (hi - lo < 10 ** -dp) { lo -= 1; hi += 1; } const st = niceStep(hi - lo, 3); lo = Math.floor(lo / st) * st; hi = Math.ceil(hi / st) * st;
+  const X = t => LEFT + (t - a) / (b - a) * (w - LEFT - 6), Y = v => 8 + (hi - v) / (hi - lo) * (h - BOT - 16), mute = css('--mute');
+  g.fillStyle = mute; g.strokeStyle = css('--grid'); g.textAlign = 'right'; g.textBaseline = 'middle';
+  for (let v = lo; v <= hi + st / 2; v += st) { const y = Math.round(Y(v)) + 0.5; g.beginPath(); g.moveTo(LEFT, y); g.lineTo(w, y); g.stroke(); g.fillText(fx(v, st < 0.1 ? 2 : st < 1 ? 1 : 0), LEFT - 6, y); }
+  g.textAlign = 'center'; g.textBaseline = 'alphabetic'; const tz = D[0].tz, step = 86400 * Math.max(1, Math.ceil((b - a) / 86400 / 6));
+  for (let t = Math.ceil((a + tz) / 86400) * 86400 - tz; t < b; t += step) if (X(t) > LEFT + 14 && X(t) < w - 16) g.fillText(loc(t, tz, { day: 'numeric', month: 'short' }), X(t), h - 4);
+  if (split) { const x = X(splitAt() - tz); if (x > LEFT) { g.strokeStyle = mute; g.setLineDash([3, 3]); g.beginPath(); g.moveTo(x, 4); g.lineTo(x, h - BOT); g.stroke(); g.setLineDash([]); } }
+  const col = css('--s1'), red = css('--bad'), card = css('--card');
+  for (const p of [...P, ...N]) { p.x = X(p.r.start_); p.y = p.nv ? 8 : Y(p.v); g.lineWidth = 2;
+    if (p.nv || p.r.c.start.failed) { g.strokeStyle = red; g.beginPath(); g.moveTo(p.x - 4, p.y - 4); g.lineTo(p.x + 4, p.y + 4); g.moveTo(p.x + 4, p.y - 4); g.lineTo(p.x - 4, p.y + 4); g.stroke(); }
+    else { g.beginPath(); g.arc(p.x, p.y, 4, 0, 7); g.fillStyle = rough(p.r) ? card : col; g.strokeStyle = col; g.lineWidth = 1.5; g.fill(); g.stroke(); } }
+  const near = e => { const q = cv.getBoundingClientRect(); let best = null, d = 400; for (const p of [...P, ...N]) { const z = (p.x - e.clientX + q.left) ** 2 + (p.y - e.clientY + q.top) ** 2; if (z < d) { d = z; best = p; } } return best; };
+  cv.onpointermove = e => { const p = near(e), T = $('tip'); if (!p) { T.style.display = 'none'; return; } T.textContent = `${p.nv ? 'never: shut down' : `${fx(p.v, dp)} ${unit}`}\n${tShort(p.r.start_, p.r.tz)}${p.r.prev ? `\nparked ${dur(p.r.prev.gap)}` : ''}${p.r.c.start.failed ? '\nstart failed' : ''}`; T.style.display = 'block'; T.style.left = Math.min(innerWidth - T.offsetWidth - 8, e.clientX + 12) + 'px'; T.style.top = Math.max(4, e.clientY - T.offsetHeight - 8) + 'px'; };
+  cv.onpointerleave = () => { $('tip').style.display = 'none'; }; cv.onclick = e => { const p = near(e); if (p) openRun(p.r); };
+}
+function openRun(r) { $('tip').style.display = 'none'; $('filter').value = 'pack'; showTab('runs'); drawList(); view = null; select(r.key); }
+function table(R) {
+  const val = sort[0] < 0 ? r => r.start_ ?? 0 : COLS[sort[0]][3], S = [...R].sort((x, y) => { const a = val(x), b = val(y); return (a == null) - (b == null) || (a - b) * sort[1]; });
+  const ar = i => sort[0] === i ? (sort[1] > 0 ? ' ▲' : ' ▼') : '', th = (n, i) => `<th aria-sort="${sort[0] === i ? (sort[1] > 0 ? 'ascending' : 'descending') : 'none'}"><button data-s="${i}">${n}${ar(i)}</button></th>`;
+  $('tbl').innerHTML = `<thead><tr>${th('Key-on', -1)}<th>Result</th>${COLS.map((c, i) => th(c[0] + (c[1] ? `<br>${c[1]}` : ''), i)).join('')}</tr></thead><tbody>${S.map(r => `<tr data-id="${r.id}" tabindex="0"><td>${r.start_ == null ? 'undated' : tShort(r.start_, r.tz)}</td><td class="${r.c.start.failed ? 'bad' : ''}">${r.c.start.failed ? '✕ failed' : rough(r) ? '○ started' : '● started'}</td>${COLS.map(c => { const v = c[3](r); return `<td>${v == null && c[5]?.(r) ? '<span class="bad">never</span>' : fx(v, c[2])}</td>`; }).join('')}</tr>`).join('')}</tbody>`;
+  $('tbl').onclick = e => { const s = e.target.closest('[data-s]'), t = e.target.closest('tr[data-id]'); if (s) { const i = +s.dataset.s; sort = [i, sort[0] === i ? -sort[1] : -1]; table(R); } else if (t) openRun(RUNS[t.dataset.id]); };
+  $('tbl').onkeydown = e => { const t = e.target.closest('tr[data-id]'); if (t && e.key === 'Enter') openRun(RUNS[t.dataset.id]); };
+}
+/* ---- hard pulls, compared over runs: does the module spread come back with time since the last recharge from low? ---- */
+const pullHours = (r, q) => (r.epoch + q[0] - RUNS[r.low.id].start_) / 3600;         // from that run's key-on to this pull
+const gaveOut = q => q[5] || q[3] >= CFG.spread_v;
+const BINS = [[0, 12, 'Under 12 h'], [12, 24, '12 to 24 h'], [24, Infinity, 'Over 24 h']];
+function drawPulls() {
+  const all = RUNS.filter(r => r.c.pulls.length), R = all.filter(r => r.epoch != null && r.low), left = all.length - R.length, box = $('pulls');
+  const P = R.map(r => { const q = worstPull(r.c.pulls); return { r, q, x: pullHours(r, q), v: q[5] ? CFG.spread_roll : q[3], late: !!split && after(r) }; }).filter(p => p.v != null);
+  const groups = split ? [['Before', r => !after(r)], ['After', after]] : [['', () => true]];
+  const cell = (b, f) => { const Q = R.filter(f).flatMap(r => r.c.pulls.filter(q => { const h = pullHours(r, q); return h >= b[0] && h < b[1]; })), n = Q.filter(gaveOut).length; return `<td>${Q.length ? `${n} of ${Q.length}` : '–'}</td><td>${Q.length ? fx(100 * n / Q.length, 0) + '%' : '–'}</td>`; };
+  box.innerHTML = `<div class="filters"><label>Compare before and after <input type="datetime-local" id="psplit" value="${split}"></label>
+    <span class="key">${split ? '<span style="color:var(--s1)">● before</span><span style="color:var(--s2)">◆ after</span>' : '<span>● one run</span>'}<span>○ an undated recharge could be more recent</span></span></div>
+    <div class="trend"><div class="hd"><b>Worst module spread in each run, by hours since the last recharge from low SOC</b><span class="mute">V</span></div><canvas id="pcv" aria-label="Worst module spread against hours since the last recharge from low SOC. The table below summarizes it."></canvas></div>
+    <div class="card" style="max-width:620px"><h2>Pulls where the spread reached ${CFG.spread_v} V</h2><table class="tbl"><thead><tr><th>Since that recharge</th><th></th>${groups.map(g => `<th>${g[0] || 'Pulls'}</th><th>Share</th>`).join('')}</tr></thead><tbody>${BINS.map(b => `<tr><td>${b[2]}</td><td></td>${groups.map(g => cell(b, g[1])).join('')}</tr>`).join('')}</tbody></table></div>
+    <p class="note">A hard pull is over ${CFG.pull_on_a} A for ${CFG.pull_s} s or more, peaking at ${CFG.pull_a} A or more. A recharge from low SOC is a key-on below ${CFG.low_soc}% that then gained at least ${CFG.low_ah} Ah. The car's spread reading restarts at 0 above 2.56 V, so points on the top line are 2.5 V or more. A harder pull or a colder pack also raises the spread.${left ? ` ${left} run${left > 1 ? 's' : ''} with hard pulls ${left > 1 ? 'are' : 'is'} left out: undated, or before the first recharge from low in the logs.` : ''}</p>`;
+  $('psplit').onchange = e => { split = e.target.value; drawPulls(); };
+  const cv = $('pcv'), [g, w, h] = ctx2(cv), mute = css('--mute'); if (!P.length) { g.fillStyle = mute; g.fillText(loading ? 'Still reading files…' : 'No dated hard pulls in these files.', LEFT, h / 2); return; }
+  const hi = 2.75, xm = Math.max(24, ...P.map(p => p.x)) * 1.03, X = x => LEFT + x / xm * (w - LEFT - 8), Y = v => 8 + (hi - v) / hi * (h - BOT - 26);
+  g.strokeStyle = css('--grid'); g.fillStyle = mute; g.textAlign = 'right'; g.textBaseline = 'middle';
+  for (let v = 0; v <= 2.5; v += 0.5) { const y = Math.round(Y(v)) + 0.5; g.beginPath(); g.moveTo(LEFT, y); g.lineTo(w, y); g.stroke(); g.fillText(v === 2.5 ? '2.5+' : v.toFixed(1), LEFT - 6, y); }
+  g.textAlign = 'center'; g.textBaseline = 'alphabetic'; const st = [6, 12, 24, 48, 96, 168].find(q => xm / q <= w / 70) || 336;
+  for (let x = 0; x <= xm; x += st) g.fillText(x + ' h', X(x), h - 16);
+  g.fillText('since the last recharge from low SOC', (LEFT + w) / 2, h - 3);
+  g.strokeStyle = css('--warn'); g.setLineDash([4, 4]); g.beginPath(); g.moveTo(LEFT, Y(CFG.spread_v)); g.lineTo(w, Y(CFG.spread_v)); g.stroke(); g.setLineDash([]);
+  const card = css('--card');
+  for (const p of P) { p.px = X(p.x); p.py = Y(Math.min(p.v, 2.5)); const c = css(p.late ? '--s2' : '--s1'); g.beginPath(); if (p.late) { g.moveTo(p.px, p.py - 5.5); g.lineTo(p.px + 5.5, p.py); g.lineTo(p.px, p.py + 5.5); g.lineTo(p.px - 5.5, p.py); g.closePath(); } else g.arc(p.px, p.py, 4, 0, 7); g.fillStyle = p.r.low.maybe ? card : c; g.strokeStyle = c; g.lineWidth = 1.5; g.fill(); g.stroke(); }
+  const near = e => { const b = cv.getBoundingClientRect(); let best = null, d = 400; for (const p of P) { const z = (p.px - e.clientX + b.left) ** 2 + (p.py - e.clientY + b.top) ** 2; if (z < d) { d = z; best = p; } } return best; };
+  cv.onpointermove = e => { const p = near(e), T = $('tip'); if (!p) { T.style.display = 'none'; return; } T.textContent = `${spreadTxt(p.q[3], p.q[5])}, ${fx(p.x, 1)} h after the recharge\n${tShort(p.r.start_, p.r.tz)}\npeak ${fx(p.q[2], 0)} A, weakest ${fx(p.q[7], 0)}%, ${fx(p.q[8], 0)} °C\n${p.r.c.pulls.filter(gaveOut).length} of ${p.r.c.pulls.length} pulls reached ${CFG.spread_v} V`; T.style.display = 'block'; T.style.left = Math.min(innerWidth - T.offsetWidth - 8, e.clientX + 12) + 'px'; T.style.top = Math.max(4, e.clientY - T.offsetHeight - 8) + 'px'; };
+  cv.onpointerleave = () => { $('tip').style.display = 'none'; }; cv.onclick = e => { const p = near(e); if (p) openRun(p.r); };
+}
+
+function saveCSV(R) {
+  const iso = r => r.start_ == null ? '' : new Date((r.start_ + r.tz) * 1000).toISOString().slice(0, 19).replace('T', ' '), n = v => v == null ? '' : +v.toFixed(3);
+  const rows = [['file', 'key_on_local', 'result', 'partly_estimated', 'net_wh', ...COLS.map(c => c[0] + (c[1] ? ` (${c[1]})` : ''))], ...R.map(r => [r.files[0].name, iso(r), r.outcome, rough(r) ? 'yes' : 'no', n(r.c.net), ...COLS.map(c => n(c[3](r)))])];
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([rows.map(r => r.map(x => /[",\n]/.test(x) ? `"${String(x).replace(/"/g, '""')}"` : x).join(',')).join('\n') + '\n'], { type: 'text/csv' })); a.download = 'feh_starts.csv'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+
+function showTab(t) {
+  tab = t; for (const b of $('tabs').children) b.classList.toggle('sel', b.dataset.tab === t);
+  $('runs').hidden = t !== 'runs'; $('starts').hidden = t !== 'starts'; $('pulls').hidden = t !== 'pulls'; if (t === 'starts') drawStarts(); else if (t === 'pulls') drawPulls(); else if (series && sel) redraw();
+}
+$('tabs').onclick = e => { const b = e.target.closest('button'); if (b) showTab(b.dataset.tab); };
+function redraw() { const r = ITEMS.find(x => x.key === sel); if (tab === 'starts') drawStarts(); else if (tab === 'pulls') drawPulls(); else if (r && series && PL.length) setView(view, r); }
+let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(redraw, 120); });
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', redraw);
+</script>
+</body>
+</html>
