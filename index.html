@@ -4,6 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>FEH Live</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
 <style>
 :root { --bg:#f6f7f9; --card:#fff; --ink:#1b1f24; --mute:#68707a; --line:#d9dde3; --acc:#2563eb;
         --warn:#d97706; --bad:#dc2626; --ok:#16a34a; --grid:#eceef1; --cur:#7c3aed; }
@@ -127,7 +130,7 @@ body.arranging .grip { display:inline }
   #tab-battery { padding:0; border:0; background:none }
   .status { grid-template-columns:repeat(6, minmax(0, 1fr)); gap:4px }
   .tile, .tile.minor { container-type:inline-size; grid-column:span 3; padding:4px 7px 5px; opacity:1; min-width:0; overflow:hidden }
-  .tile.minor, .tile[data-key^="SOC "] { grid-column:span 2 }
+  .tile.minor, .tile:is([data-key^="SOC "], [data-key="Lowest SOC"], [data-key="Max ΔV"], [data-key="Min pack V"]) { grid-column:span 2 }
   .tile.minor:is([data-key="HEV status"], [data-key="Pack status"]) { grid-column:span 3 }
   .tile .k, .tile .s, .tile.minor .s { font-size:11px; line-height:1.2; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
   .tile .s, .tile.minor .s { font-size:15px }                 /* has to be readable from the driver's seat */
@@ -193,6 +196,8 @@ body.arranging .grip { display:inline }
     <table class="dtc"><tbody id="wake-body"><tr><td class="mute">Connect to read.</td></tr></tbody></table>
     <p class="note">Accelerometer in mg (1000 = 1 g). "At arming" is read right after wake-on-motion is armed, the
       closest to the chip's internal reference; motion wake fires when any axis moves more than the threshold from it.</p>
+    <h2 style="margin-top:18px">Offline</h2>
+    <p id="offline" style="margin:0">checking…</p>
   </section>
   <section class="card" id="tab-battery">
     <div id="arrange-bar">Drag tiles and plots to reorder them. The order is remembered in this browser.
@@ -687,19 +692,22 @@ function readyTile(now) {                                   // [value, sub, clas
                `charged ${r.ah.toFixed(2)}/${RT.clear_ah} Ah`;
   return ['let it charge', `${r.reasons.join(', ')} · ${need}${tail}`, lim != null && lim === 0 ? 'bad' : 'warn'];
 }
-/* Lowest pack voltage and highest module spread of this drive, from the plots' readings (so the back-filled history
- * counts too) and kept after the plots drop them. Two minutes without a reading = a new drive. */
+/* Lowest SOC, lowest pack voltage and highest module spread of this drive, from the plots' readings (so the back-filled history
+ * counts too) and kept after the plots drop them. Two minutes without a reading = a new drive. An SOC of 0 is skipped: the
+ * first reading after key-on is sometimes 0 before the real one arrives. */
 let ext = null;
 function extremes() {
-  const V = plots.HV_V ? plots.HV_V.pts : [], D = plots.DEL_MOD_V ? plots.DEL_MOD_V.pts : [];
+  const V = plots.HV_V ? plots.HV_V.pts : [], D = plots.DEL_MOD_V ? plots.DEL_MOD_V.pts : [],
+        S = plots.SOC ? plots.SOC.pts : [];
   if (!V.length) return ext;
   let i = V.length - 1;
   while (i > 0 && V[i][0] - V[i - 1][0] < 120000) i--;
   const from = V[i][0];
-  if (!ext || from - ext.last > 120000) ext = { from, last: 0, v: Infinity, dv: -1 };
+  if (!ext || from - ext.last > 120000) ext = { from, last: 0, v: Infinity, dv: -1, soc: Infinity };
   ext.from = Math.min(ext.from, from); ext.last = V[V.length - 1][0];
   for (; i < V.length; i++) if (V[i][1] > 0 && V[i][1] < ext.v) ext.v = V[i][1];
   for (const [t, d] of D) if (t >= from && d > ext.dv) ext.dv = d;
+  for (const [t, q] of S) if (t >= from && q > 0.5 && q < ext.soc) ext.soc = q;
   return isFinite(ext.v) ? ext : null;
 }
 const STALE_MS = 5000;
@@ -725,17 +733,18 @@ function updateStatus(now) {
     tile('State of charge', soc == null ? null : `${soc.toFixed(1)} %`,
          null, soc == null ? '' : soc < 10 ? 'bad' : soc < 20 ? 'warn' : '');
     if (has('MIN_SOC')) for (const [k, x] of [['SOC min', lo], ['SOC avg', avg], ['SOC max', hi]]) tile(k, x == null ? null : `${p(x)} %`); }
-  const ex = extremes();
-  if (ex) {
-    const since = 'since ' + new Date(Date.now() - (now - ex.from)).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-    if (has('DEL_MOD_V')) tile('Max ΔV', ex.dv < 0 ? null : `${ex.dv.toFixed(2)} V`, since, ex.dv > 1.5 ? 'bad' : ex.dv > 0.5 ? 'warn' : 'ok');
-    tile('Min pack voltage', `${ex.v.toFixed(1)} V`, since);
-  }
   if (has('DISCHRG_LMT')) { const w = get('DISCHRG_LMT');
     tile('Discharge limit', w == null ? null : `${(w / 1000).toFixed(1)} kW`, null,
          w == null ? '' : w === 0 ? 'bad' : w < 20000 ? 'warn' : 'ok'); }
   if (has('MAX_CHRG')) { const w = get('MAX_CHRG');
     tile('Charge limit', w == null ? null : `${(w / 1000).toFixed(1)} kW`, null, w === 0 ? 'warn' : ''); }
+  const ex = extremes();
+  if (ex) {
+    const since = 'since ' + new Date(Date.now() - (now - ex.from)).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).replace(/\s?[AP]M$/i, '');
+    if (has('SOC')) tile('Lowest SOC', isFinite(ex.soc) ? `${ex.soc.toFixed(1)} %` : null, since, ex.soc < 10 ? 'bad' : ex.soc < 20 ? 'warn' : '');
+    if (has('DEL_MOD_V')) tile('Max ΔV', ex.dv < 0 ? null : `${ex.dv.toFixed(2)} V`, since, ex.dv > 1.5 ? 'bad' : ex.dv > 0.5 ? 'warn' : 'ok');
+    tile('Min pack V', `${ex.v.toFixed(1)} V`, since);
+  }
   minor = true;
   if (has('RPM')) tile('Engine', rpm == null ? null : rpm > 300 ? 'running' : 'off',
                        rpm == null ? '' : `${rpm.toFixed(0)} rpm`, rpm > 300 ? 'ok' : '');
@@ -1052,6 +1061,19 @@ function frame() {
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
+
+/* ---- offline copy (sw.js): says plainly whether this browser really has one ---- */
+(async () => {
+  const say = t => { $('offline').textContent = t; };
+  if (!('serviceWorker' in navigator)) return say('Not available: this browser can’t save the page. Keep it open to use it without signal.');
+  const saved = () => caches.match(new URL('index.html', location.href).href);
+  try {
+    if (navigator.serviceWorker.controller && await saved()) say('Ready: this page opens without signal.');   // known without asking the network
+    await navigator.serviceWorker.register('sw.js');
+    await navigator.serviceWorker.ready;
+    say(await saved() ? 'Ready: this page opens without signal.' : 'Not saved yet: reload once while online.');
+  } catch (e) { console.warn('offline copy', e); if (!navigator.serviceWorker.controller) say('Not available: this browser couldn’t save the page. Keep it open to use it without signal.'); }
+})();
 </script>
 </body>
 </html>
