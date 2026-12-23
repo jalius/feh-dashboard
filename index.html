@@ -102,7 +102,13 @@ header .chip { font-size:11px; padding:1px 7px }
 #arrange-bar { display:none; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:10px; padding:6px 10px;
                border:1px dashed var(--acc); border-radius:8px; color:var(--acc); font-size:13px }
 body.arranging #arrange-bar { display:flex; position:sticky; top:0; z-index:3; background:var(--bg) }   /* Done stays in reach */
-.tile, .plot { user-select:none; -webkit-user-select:none; -webkit-touch-callout:none }   /* holding a finger on a graph must not select text: iOS then scrolls */
+/* tap, then touch and drag, is "select text" to iOS. If the thing touched can't be selected it takes the nearest text that can,
+ * even at the far end of the page, so nothing may be selectable except in the Codes and Tools tabs. A touch lands on the tile or
+ * plot itself, not on the number inside it, which is replaced as it changes */
+body { user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; touch-action:manipulation }
+#tab-codes, #tab-tools { user-select:text; -webkit-user-select:text }
+.tile *, .plot .hd .nm, .plot .hd .val, .plot .hd .val * { pointer-events:none }
+.tile .grip, .plot .hd .grip { pointer-events:auto }
 body.arranging .tile, body.arranging .plot { cursor:grab;
                outline:1px dashed var(--line); outline-offset:-1px }
 body.arranging .plot canvas { pointer-events:none }
@@ -757,7 +763,35 @@ function updateStatus(now) {
   if (saved.length) dflt.forEach((k, i) => { if (!saved.includes(k)) saved.splice(i ? saved.indexOf(dflt[i - 1]) + 1 : 0, 0, k); });
   const keys = sortByOrder(dflt.slice(), saved, dflt);
   const html = Object.fromEntries(tiles.map(t => [t.key, t.html]));
-  $('status').innerHTML = keys.map(k => html[k]).join('');
+  showTiles(keys, html);
+}
+/* A tap on a tile or plot does nothing, but iOS remembers it: touch again and drag, and it's "select text", not a scroll. Swallowing
+ * the tap keeps the next drag a scroll. Buttons keep theirs, and so does a tap that closes the Signals menu. */
+document.addEventListener('touchend', e => {
+  if (e.cancelable && $('menu').hidden && e.target.closest('#status, #plots') && !e.target.closest('button')) e.preventDefault();
+}, { passive: false });
+/* Change only what differs, and keep every tile's element: rebuilding them all 4 times a second took the tile away from under
+ * a finger, and iOS then lost the scroll and jumped */
+const tileEls = {};                                         // key -> { el, html }
+function showTiles(keys, html) {
+  const box = $('status');
+  for (const k in tileEls) if (!(k in html)) { tileEls[k].el.remove(); delete tileEls[k]; }
+  keys.forEach((k, i) => {
+    let t = tileEls[k];
+    if (!t || t.html !== html[k]) {
+      const tmp = document.createElement('template'); tmp.innerHTML = html[k];
+      const nu = tmp.content.firstElementChild;
+      if (!t) t = tileEls[k] = { el: nu };
+      else {
+        if (t.el.className !== nu.className) t.el.className = nu.className;
+        const a = [...t.el.children], b = [...nu.children];
+        b.forEach((c, j) => { if (!a[j]) t.el.append(c); else if (a[j].innerHTML !== c.innerHTML) a[j].innerHTML = c.innerHTML; });
+        for (const x of a.slice(b.length)) x.remove();
+      }
+      t.html = html[k];
+    }
+    if (box.children[i] !== t.el) box.insertBefore(t.el, box.children[i] || null);
+  });
 }
 
 /* ---- order of tiles and plots: Arrange mode, saved per browser ---- */
