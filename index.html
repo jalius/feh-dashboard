@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>FEH Live</title>
+<meta name="theme-color" content="#f6f7f9" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#111418" media="(prefers-color-scheme: dark)">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" href="icon-192.png">
@@ -124,29 +126,46 @@ body.arranging .grip { display:inline }
 @media (max-width: 640px) and (orientation: portrait) {
   header { position:static; padding:6px 8px; gap:6px }        /* scrolls away: the tiles get the whole screen */
   header h1, #c-file, .spacer { display:none }                /* the run file is also in the Tools tab */
-  header button { padding:4px 9px; font-size:13px }
-  header .chip { max-width:60vw; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+  header button, header .seg button { padding:5px 9px; font-size:13px }
+  header .seg { margin:0; flex:none } header .menu-wrap, #arrange, #connect { flex:none; margin:0 }
+  /* two rows: what you're looking at and the connection, then the plot controls */
+  #tabs { order:1 } #c-link { order:2; flex:1 1 0; text-align:center } #connect { order:3 }
+  header::before { content:""; order:4; flex:0 0 100%; margin-top:-6px }
+  #win { order:5 } header .menu-wrap { order:6 } #arrange { order:7 } #c-hist, #c-bus { order:8; flex:1 1 0; text-align:center }
+  header:has(#c-hist:not([hidden])) #c-bus { display:none }    /* loading history: takes the bus chip's place */
+  header .chip { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+  header.full #c-link { order:10; flex:0 0 100%; white-space:normal; border-radius:8px }   /* tap the chip: the whole message */
+  header.full #connect { margin-left:auto }
   main { padding:4px }
   #tab-battery { padding:0; border:0; background:none }
   .status { grid-template-columns:repeat(6, minmax(0, 1fr)); gap:4px }
   .tile, .tile.minor { container-type:inline-size; grid-column:span 3; padding:4px 7px 5px; opacity:1; min-width:0; overflow:hidden }
-  .tile.minor, .tile:is([data-key^="SOC "], [data-key="Lowest SOC"], [data-key="Max ΔV"], [data-key="Min pack V"]) { grid-column:span 2 }
-  .tile.minor:is([data-key="HEV status"], [data-key="Pack status"]) { grid-column:span 3 }
+  .tile.minor, .tile:is([data-key="Min SOC"], [data-key="Avg SOC"], [data-key="Max SOC"]) { grid-column:span 2 }
   .tile .k, .tile .s, .tile.minor .s { font-size:11px; line-height:1.2; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
   .tile .s, .tile.minor .s { font-size:15px }                 /* has to be readable from the driver's seat */
   .tile .v, .tile.minor .v { font-size:27cqw; line-height:1.02; font-weight:700; letter-spacing:-.035em; white-space:nowrap }
   .tile .v .u { font-size:.42em; font-weight:600; letter-spacing:0; color:var(--mute) }
   .tile:is([data-key="Pack voltage"], [data-key="Pack current"]) .v { font-size:28cqw }
   .tile:is([data-key="Pack voltage"], [data-key="Pack current"]) .v .u { font-size:.32em }
+  /* this drive's worst: smaller than the live numbers, "since" at the right of the name */
+  .tile:is([data-key="Max ΔV"], [data-key="Lowest SOC"], [data-key="Min pack V"], [data-key="Crank sag"]) { display:grid; grid-template-columns:auto 1fr; align-items:baseline }
+  .tile:is([data-key="Max ΔV"], [data-key="Lowest SOC"], [data-key="Min pack V"], [data-key="Crank sag"]) .v { grid-area:2/1/3/3; font-size:21cqw }
+  .tile:is([data-key="Max ΔV"], [data-key="Lowest SOC"], [data-key="Min pack V"], [data-key="Crank sag"]) .s { grid-area:1/2; text-align:right; font-size:13px }
   /* tiles that show words */
-  .tile.minor[data-key="Engine"] .v { font-size:19cqw; line-height:1.45 }
-  .tile.minor:is([data-key="HEV status"], [data-key="Pack status"]) .v { font-size:13cqw; line-height:1.2 }
-  .tile.minor[data-key="Drive mode"] .v { font-size:12.4cqw; line-height:2.2 }
-  .tile[data-key="Start-up"] { grid-column:1/-1; display:grid; grid-template-columns:auto 1fr; column-gap:10px; align-items:center }
-  .tile[data-key="Start-up"] .k { grid-column:1/-1 }
-  .tile[data-key="Start-up"] .v { font-size:28px; line-height:1.15 }
-  .tile[data-key="Start-up"] .s { font-size:14px; white-space:normal }
+  .tile.minor:is([data-key="Drive mode"], [data-key="Parked for"]) { grid-column:span 3 }
+  .tile.minor[data-key="Drive mode"] .v { font-size:12.4cqw; line-height:1.9 }
+  .tile.minor[data-key="Parked for"] .v { font-size:17cqw; line-height:1.15 }
+  /* big word with the tile's name at the right, the explanation on its own full-width line */
+  .tile[data-key="Start-up"] { grid-column:1/-1; display:grid; grid-template-columns:auto 1fr; column-gap:10px; align-items:start }
+  .tile[data-key="Start-up"] .k { grid-area:1/2; text-align:right }
+  .tile[data-key="Start-up"] .v { grid-area:1/1; font-size:28px; line-height:1.15 }
+  .tile[data-key="Start-up"] .s { grid-area:2/1/3/3; font-size:15px; white-space:normal; overflow-wrap:normal; word-break:normal; text-wrap:pretty }
 }
+  .tile[data-key="Start-up"] .s b { font-weight:700 }
+  .tile[data-key="Start-up"].warn .s b { color:var(--warn) } .tile[data-key="Start-up"].bad .s b { color:var(--bad) }
+  .tile[data-key="Start-up"] .s { display:flex; justify-content:space-between; align-items:flex-end; gap:8px }
+  .run { flex:none; font-variant-numeric:tabular-nums; font-weight:700 }
+  .why { display:inline-block; white-space:nowrap } .why.seen { opacity:.75 }
 </style>
 </head>
 <body>
@@ -161,7 +180,7 @@ body.arranging .grip { display:inline }
   <span class="chip" id="c-hist" hidden></span>
   <span class="spacer"></span>
   <span class="seg" id="win">
-    <button data-s="60" class="sel">1 min</button><button data-s="300">5 min</button><button data-s="900">15 min</button>
+    <button data-s="60" class="sel">1m</button><button data-s="300">5m</button><button data-s="900">15m</button>
   </span>
   <span class="menu-wrap"><button id="sig-btn">Signals ▾</button><div id="menu" hidden></div></span>
   <button id="arrange" title="Drag tiles and plots into the order you want">Arrange</button>
@@ -444,7 +463,9 @@ async function refreshDtc() {
 }
 let device = null, sigs = [], last = {};
 
+let wake = null;                           // the logger's own account of its last sleep
 function showWake(w, crash) {
+  wake = w;
   const rows = [['Reset reason', (w && w.reset) || '?']];
   if (crash) rows.push(['Previous crash', crash.replace(/ \| /g, '\n')]);
   if (!w || !w.ref) {
@@ -474,9 +495,10 @@ let layout = {};
 try { layout = JSON.parse(localStorage.getItem('feh.layout') || '{}'); } catch (e) { layout = {}; }
 const chips = {};
 function saveLayout() { try { localStorage.setItem('feh.layout', JSON.stringify(layout)); } catch (e) {} }
-function modeOf(n) { return layout[n] || 'show'; }
+const OFF = ['RPM', 'VSS'];             // still read and used, but no chart unless switched on under Signals
+function modeOf(n) { return layout[n] || (OFF.includes(n) ? 'hide' : 'show'); }
 function setMode(n, mode) {
-  if (mode === 'show') delete layout[n]; else layout[n] = mode;
+  if (mode === (OFF.includes(n) ? 'hide' : 'show')) delete layout[n]; else layout[n] = mode;
   saveLayout(); applyLayout(); renderMenu();
 }
 function applyLayout() {
@@ -515,7 +537,7 @@ function renderMenu() {
   // anything minimized or hidden -> show everything; everything shown -> hide everything
   $('m-all').onclick = () => {
     const allShown = names.every(n => modeOf(n) === 'show');
-    for (const n of names) { if (allShown) layout[n] = 'hide'; else delete layout[n]; }
+    for (const n of names) { if (allShown) layout[n] = 'hide'; else if (OFF.includes(n)) layout[n] = 'show'; else delete layout[n]; }
     saveLayout(); applyLayout(); renderMenu();
   };
   $('m-reset').onclick = () => { for (const n of names) delete layout[n]; saveLayout(); applyLayout(); renderMenu(); };
@@ -558,32 +580,33 @@ function onData(ev) {
   if (now - statusAt > 250) { statusAt = now; updateStatus(now); }
 }
 
-/* ---- status tiles: engine, drive mode, temps, speed, battery, hybrid status codes ---- */
+/* ---- status tiles: battery, drive mode, time parked ---- */
 let busAwake = false, statusAt = 0;
 
-/* ---- start-up readiness: is the pack fit to drive off yet? Same rules and thresholds as readiness.py
- * (repo root), which replays them over recorded starts. Watches the engine crank right after key-on:
- * the pack's voltage dip, volts lost per amp, module spread; plus key-on SOC / weakest module / limit.
- * WARN: wait for a charge (0.15 Ah), or the BECM catching up (limit -30 % or SOC -5), at least 30 s, and
- *       never while the discharge limit is under 15 kW.  CAUTION: resting voltage borderline: wait 45 s.
+/* ---- start-up readiness: is the pack fit to drive off yet? Watches the engine crank right after key-on: the pack's voltage
+ * dip, volts lost per amp (sag), module spread; plus key-on SOC, weakest module and resting voltage. The discharge limit is
+ * left out on purpose: a low one is the car protecting the pack, and before the Dec 1 shutdown it still read 32 kW.
+ * After a warning:
+ *   ready         45 s since the crank, SOC 40 % or more, and 15 s without the voltage being low for the load
+ *   drive gently  45 s since the crank and SOC 25 % or more (back to waiting under 22 %), but not ready yet
+ * Low for the load: under 285 V after adding back 0.6 V per amp drawn, about this pack's normal sag.
  * A hybrid shutdown (HEV_VEHSTAT 3) ends it until the next key-on. ---- */
 const RT = { crank_v_min: 270, crank_r: 0.8, crank_dmv: 1.0, min_soc: 25, rest_v: 305, rest_soc: 40, caution_v: 320,
-             caution_wait_s: 45, clear_ah: 0.15, clear_lim_drop: 0.30, clear_soc_drop: 5, min_wait_s: 30, ready_lim_w: 15000 };
+             wait_s: 45, ready_soc: 40, gentle_soc: 25, gentle_drop: 3, low_v: 285, low_r: 0.6, low_clear_s: 15 };
 let RD = null;                             // readiness state for this key cycle
 function readyReset(now) {
-  RD = { keyOn: now, crankAt: null, rpmPrev: null, stopped: false, buf: [], pairs: [], soc0: null, msoc0: null, lim0: null,
-         level: null, reasons: [], ah: 0, lastAt: now, limDropped: false, socDropped: false, readyAt: null, shut: false,
+  RD = { keyOn: now, crankAt: null, rpmPrev: null, stopped: false, buf: [], soc0: null, msoc0: null,
+         level: null, reasons: [], lastAt: now, lowAt: null, gentle: false, readyAt: null, shut: false,
          vrest: null, vmin: null, R: null, dmv: null, missed: false };
 }
 function readyStep(now) {
   const v = n => (last[n] ? last[n].v : null);
   if (!busAwake) { if (RD && now - RD.lastAt > 10000) RD = null; return; }   // car off: next wake is a new key cycle
   if (!RD) readyReset(now);
-  const r = RD, dt = (now - r.lastAt) / 1000; r.lastAt = now;
-  const V = v('HV_V'), A = v('HV_A'), rpm = v('RPM'), soc = v('SOC'), msoc = v('MIN_SOC'), lim = v('DISCHRG_LMT');
+  const r = RD; r.lastAt = now;
+  const V = v('HV_V'), A = v('HV_A'), rpm = v('RPM'), soc = v('SOC'), msoc = v('MIN_SOC');
   if (r.soc0 == null && soc > 0) r.soc0 = soc;
   if (r.msoc0 == null && msoc > 0) r.msoc0 = msoc;
-  if (r.lim0 == null && lim != null) r.lim0 = lim;
   if (v('HEV_VEHSTAT') === 3) r.shut = true;
   if (r.crankAt == null) {                                  // before the crank: keep the last 2 s
     if (V != null && A != null) { r.buf.push([now, V, A, v('DEL_MOD_V')]); while (r.buf.length && r.buf[0][0] < now - 2000) r.buf.shift(); }
@@ -601,13 +624,11 @@ function readyStep(now) {
   if (since <= 3 && V != null && A != null) r.buf.push([now, V, A, v('DEL_MOD_V')]);
   if (r.level == null && since > 3) readyEvaluate(r);
   if (r.level == null) return;
-  if (A != null && A < 0) r.ah += -A * dt / 3600;          // charge going into the pack
-  if (lim != null && r.lim0 && lim <= r.lim0 * (1 - RT.clear_lim_drop)) r.limDropped = true;
-  if (soc != null && r.soc0 != null && soc <= r.soc0 - RT.clear_soc_drop) r.socDropped = true;
+  if (V > 50 && A != null && V + RT.low_r * Math.max(0, A) < RT.low_v) r.lowAt = now;
   if (r.shut || r.readyAt) return;
-  const limOk = lim != null && lim >= RT.ready_lim_w;
-  if (r.level === 'caution' && since >= RT.caution_wait_s) r.readyAt = now;
-  if (r.level === 'warn' && since >= RT.min_wait_s && limOk && (r.ah >= RT.clear_ah || r.limDropped || r.socDropped)) r.readyAt = now;
+  if (since < RT.wait_s || soc == null) return;
+  r.gentle = soc >= RT.gentle_soc - (r.gentle ? RT.gentle_drop : 0);
+  if (soc >= RT.ready_soc && (r.lowAt == null || now - r.lowAt >= RT.low_clear_s * 1000)) r.readyAt = now;
 }
 function readyEvaluate(r) {
   const crank = r.buf;                                      // 2 s before the crank to 3 s after
@@ -619,7 +640,6 @@ function readyEvaluate(r) {
     if (sxx > 20) { r.R = -crank.reduce((s, c) => s + (c[2] - ma) * (c[1] - mv), 0) / sxx; r.vrest = mv + r.R * ma; }
   }
   const msoc = r.msoc0 != null ? r.msoc0 : r.soc0, why = [];
-  if (r.lim0 != null && r.lim0 < RT.ready_lim_w) why.push(`limit ${(r.lim0 / 1000).toFixed(0)} kW`);
   if (!r.missed) {
     if (r.vmin != null && r.vmin < RT.crank_v_min) why.push(`crank dip to ${r.vmin.toFixed(0)} V`);
     if (r.R != null && r.R > RT.crank_r) why.push(`sag ${r.R.toFixed(2)} V/A`);
@@ -660,19 +680,17 @@ function readyFromHistory() {
   }
   if (crank == null) return;                                // key-on not in the last 15 minutes, or no crank seen: keep the partial check
   const V = sec(P('HV_V')), A = sec(P('HV_A')), D = sec(P('DEL_MOD_V'));
-  r.fromHistory = true; r.missed = false; r.crankAt = crank; r.buf = []; r.readyAt = null;
+  r.fromHistory = true; r.missed = false; r.crankAt = crank; r.buf = []; r.readyAt = null; r.gentle = false;
   for (let s = crank - 2000; s <= crank + 3000; s += 1000) {
     const v = V.get(s), a = A.get(s), d = D.get(s);
     if (!v || !a) continue;
     r.buf.push([s, v[0], a[1], d ? d[1] : null], [s + 500, v[1], a[0], d ? d[0] : null]);
   }
   const first = (n, after) => { const p = P(n).find(q => q[0] >= after && !(q[1] === 0 && /SOC/.test(n))); return p ? p[1] : null; };
-  r.soc0 = first('SOC', crank - 2000); r.msoc0 = first('MIN_SOC', crank - 2000); r.lim0 = first('DISCHRG_LMT', crank - 2000);
+  r.soc0 = first('SOC', crank - 2000); r.msoc0 = first('MIN_SOC', crank - 2000);
   r.level = null; readyEvaluate(r);
-  // what happened since the crank: charge into the pack, limit / SOC corrections, a shutdown
-  for (const [s, [lo, hi]] of A) if (s > crank) r.ah += Math.max(0, -(lo + hi) / 2) / 3600;
-  if (r.lim0) r.limDropped = P('DISCHRG_LMT').some(p => p[0] > crank && p[1] <= r.lim0 * (1 - RT.clear_lim_drop));
-  if (r.soc0 != null) r.socDropped = P('SOC').some(p => p[0] > crank && p[1] <= r.soc0 - RT.clear_soc_drop);
+  // since the crank: voltage low for the load, a shutdown
+  for (const [s, [lo]] of V) if (s > crank && lo > 50 && A.has(s) && lo + RT.low_r * Math.max(0, A.get(s)[1]) < RT.low_v) r.lowAt = Math.max(r.lowAt || 0, s);
   if (P('HEV_VEHSTAT').some(p => p[0] > crank && p[1] === 3)) r.shut = true;
   readyStep(performance.now());                             // let the clear rules run on the current values
 }
@@ -680,17 +698,29 @@ function readyFromHistory() {
 function readyTile(now) {                                   // [value, sub, class] or null
   const r = RD;
   if (!r) return null;
+  const val = n => (last[n] && now - last[n].t < 5000 ? last[n].v : null);
   if (r.shut) return ['stop', 'hybrid shut down: restart and let it charge', 'bad'];
-  if (r.crankAt == null) return ['waiting', 'checks the pack at the engine crank', ''];
-  if (r.level == null) return ['checking…', 'measuring the crank', ''];
-  const since = Math.floor((now - r.crankAt) / 1000);
-  const tail = r.missed ? ' (crank not seen)' : r.fromHistory ? ' (crank from history)' : '';
-  if (r.level === 'ok' || r.readyAt) return ['ready', (r.level === 'ok' ? 'pack looks normal' : 'recovered') + tail, 'ok'];
-  if (r.level === 'caution') return [`wait ${Math.max(0, RT.caution_wait_s - since)} s`, `${r.reasons.join(', ')}: let it charge`, 'warn'];
-  const lim = last.DISCHRG_LMT ? last.DISCHRG_LMT.v : null;
-  const need = lim != null && lim < RT.ready_lim_w ? `limit ${(lim / 1000).toFixed(0)} kW` :
-               `charged ${r.ah.toFixed(2)}/${RT.clear_ah} Ah`;
-  return ['let it charge', `${r.reasons.join(', ')} · ${need}${tail}`, lim != null && lim === 0 ? 'bad' : 'warn'];
+  if (r.crankAt == null) {
+    // battery ON = the hybrid pack is switched in: it charges the 12 V side (11.5 -> 14 V), so current flows
+    const v12 = val('VBAT_12V'), amps = val('HV_A');
+    const on = v12 == null && amps == null ? null : v12 >= 13 || Math.abs(amps) > 0.5;
+    return ['waiting for ignition', 'engine is off' + (on == null ? '' : `, battery is ${on ? 'ON' : 'OFF'}`), ''];
+  }
+  if (r.level == null) return ['cranking', 'evaluating battery', ''];
+  if (r.level === 'ok') return ['ready', 'battery normal' + (r.missed ? ' (no\u00a0crank\u00a0seen)' : ''), 'ok'];
+  if (r.readyAt) return ['ready', 'battery recovered', 'ok'];
+  if (r.gentle) {
+    const soc = val('SOC'), need = [];
+    if (soc == null || soc < RT.ready_soc) need.push(`SOC <b>${soc == null ? '–' : Math.floor(soc)}</b>/${RT.ready_soc}%`);
+    if (r.lowAt != null && now - r.lowAt < RT.low_clear_s * 1000) need.push('voltage low for the load');
+    return ['drive gently', ['battery power limited', ...need].map((t, i, all) => `<span class="why">${t}${i < all.length - 1 ? ',' : ''}</span>`).join(' '), 'warn'];
+  }
+  const left = Math.ceil(RT.wait_s - (now - r.crankAt) / 1000);
+  if (r.level === 'caution' && left > 0) return [`wait ${left}s`, `battery low: <b>${r.vrest.toFixed(0)}V</b> at rest`, 'warn'];
+  // short names for the reasons; each stays on one line, its numbers in the tile's color
+  const why = r.reasons.map(t => t.replace('crank dip to', 'crank').replace('module ΔV', 'ΔV').replace('weakest module', 'Min SOC'))
+    .map((t, i, all) => `<span class="why">${t.replace(/([\d.]+) (V\/A|V|%)/g, '<b>$1$2</b>')}${i < all.length - 1 ? ',' : ''}</span>`).join(' ');
+  return ['let it charge', `${why} <span class="why seen">(${r.missed ? 'no ' : ''}crank seen)</span>`, 'warn'];
 }
 /* Lowest SOC, lowest pack voltage and highest module spread of this drive, from the plots' readings (so the back-filled history
  * counts too) and kept after the plots drop them. Two minutes without a reading = a new drive. An SOC of 0 is skipped: the
@@ -710,8 +740,47 @@ function extremes() {
   for (const [t, q] of S) if (t >= from && q > 0.5 && q < ext.soc) ext.soc = q;
   return isFinite(ext.v) ? ext : null;
 }
+/* This drive's start and the end of the one before, in clock time. The logger can't say when the car was last driven: its sleep
+ * counter starts over at every bump and every restart. So this browser remembers when it last saw the car running. */
+const DRIVE_KEY = 'feh.drive';
+let drive = { rd: null, crankAt: null, start: null, sure: false, prev: null, boot: 0, wall: 0 };
+function loadDrive() { try { const d = JSON.parse(localStorage.getItem(DRIVE_KEY)); return d && d.seen > 0 ? d : null; } catch (e) { return null; } }
+function driveStep(now) {
+  if (demoTimer || devOff == null) return;
+  const wall = Date.now(), boot = wall - (now - devOff), d = drive;
+  // the page was left open since an earlier drive: the logger restarted in between, so its start-up check is over
+  if (RD && d.boot && boot - d.boot > 30000 && boot - d.wall > 60000) RD = null;
+  d.boot = boot; d.wall = wall;
+  if (!RD) return;
+  if (d.rd !== RD) { d.rd = RD; d.crankAt = null; d.start = null; d.sure = false; d.prev = loadDrive(); }
+  if (RD.crankAt == null) return;
+  if (d.crankAt !== RD.crankAt) {                          // crank seen, or found in the history
+    d.crankAt = RD.crankAt; d.sure = !RD.missed; d.start = wall - (now - RD.crankAt);
+    const p = d.prev;
+    // same drive as before a reload or a dropped connection: keep its start, and the drive before it
+    if (p && (d.sure ? d.start : boot) - p.seen < 60000) { d.same = p; if (p.start < d.start) { d.start = p.start; d.sure = p.sure; } } else d.same = null;
+  }
+  if (busAwake && last.HV_V && now - last.HV_V.t < 5000 && wall - (d.saved || 0) > 2000) {
+    d.saved = wall;
+    try { localStorage.setItem(DRIVE_KEY, JSON.stringify({ start: d.start, sure: d.sure, seen: wall, prev: d.same ? d.same.prev : d.prev ? d.prev.seen : null })); } catch (e) {}
+  }
+}
+/* how long the car stood before this start (counting while it still stands): [ms, end of the last drive or null, at least?] */
+function parked(now) {
+  const d = drive, cur = RD && d.rd === RD;
+  if (demoTimer || devOff == null) return null;
+  const on = cur && d.start != null, p = cur ? d.prev : loadDrive();
+  const until = !on ? Date.now() : d.sure ? d.start : Math.min(d.start, d.boot);      // crank not seen: the logger woke just before it
+  const end = on ? (d.same ? d.same.prev : p && p.seen) : p && (cur && until - p.seen < 60000 ? p.prev : p.seen);
+  if (end && until > end) return [until - end, end, false];
+  if (wake && wake.ref && wake.asleep_s > 0 && !(on && d.same)) return [Math.max(0, until - d.boot) + wake.asleep_s * 1000, null, true];
+  return null;
+}
+const mmss = ms => { const t = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60, x = String(t % 60).padStart(2, '0'); return h ? `${h}:${String(m).padStart(2, '0')}:${x}` : `${m}:${x}`; };
+const span = ms => { const m = Math.floor(ms / 60000), h = Math.floor(m / 60); return m < 60 ? `${m} min` : h < 48 ? `${h}h ${m % 60}m` : `${Math.floor(h / 24)}d ${h % 24}h`; };
 const STALE_MS = 5000;
 function updateStatus(now) {
+  driveStep(now);
   const get = n => (last[n] && now - last[n].t < STALE_MS) ? last[n].v : null;
   const getSlow = n => (last[n] && now - last[n].t < 3 * STALE_MS) ? last[n].v : null;   // read only every 5 s: allow a missed one
   const has = n => sigs.some(s => s[0] === n);
@@ -721,33 +790,40 @@ function updateStatus(now) {
   const tile = (k, v, s, cls) => tiles.push({ key: k, html: `<div class="tile ${minor ? 'minor ' : ''}${v == null ? 'stale' : cls || ''}" data-key="${k}">` +
     `<div class="k"><span class="grip">⋮⋮</span>${k}</div><div class="v">${v == null ? '–' : String(v).replace(/^(-?[\d.]+) (.+)$/, '$1<span class="u"> $2</span>')}</div>${s == null ? '' : `<div class="s">${s || '&nbsp;'}</div>`}</div>` });   // no s = no second line
   const rt = readyTile(now);
-  if (rt) tile('Start-up', rt[0], rt[1], rt[2]);
-  /* battery first. Colors use the logger's trigger levels (config.json): module ΔV > 0.5 V, discharge limit < 20 kW */
+  // time since the engine first started; + = it was already running when we connected, so at least this long
+  const run = RD && RD.crankAt != null ? (drive.rd === RD && drive.start != null ? mmss(Date.now() - drive.start) + (drive.sure ? '' : '+') : mmss(now - RD.crankAt)) : '';
+  if (rt) tile('Start-up', rt[0], `<span>${rt[1]}</span><span class="run">${run}</span>`, rt[2]);
+  /* battery first. Colors use the logger's trigger levels (config.json): module ΔV > 0.5 V. A low discharge limit is the car
+   * protecting the pack, not a fault: no color */
   if (has('HV_V')) tile('Pack voltage', volts == null ? null : `${volts.toFixed(1)} V`,
                         volts != null && amps != null ? `${(volts * amps / 1000).toFixed(1)} kW` : '');
   if (has('HV_A')) tile('Pack current', amps == null ? null : `${amps.toFixed(1)} A`,
                         amps == null ? '' : amps > 0.5 ? 'discharging' : amps < -0.5 ? 'charging' : 'idle');
   if (has('DEL_MOD_V')) { const d = get('DEL_MOD_V');
     tile('Module ΔV', d == null ? null : `${d.toFixed(2)} V`, null, d == null ? '' : d > 1.5 ? 'bad' : d > 0.5 ? 'warn' : 'ok'); }
-  if (has('SOC')) { const lo = getSlow('MIN_SOC'), avg = getSlow('AVG_SOC'), hi = getSlow('MAX_SOC'), p = x => x == null ? '–' : x.toFixed(0);
+  if (has('SOC')) {
     tile('State of charge', soc == null ? null : `${soc.toFixed(1)} %`,
          null, soc == null ? '' : soc < 10 ? 'bad' : soc < 20 ? 'warn' : '');
-    if (has('MIN_SOC')) for (const [k, x] of [['SOC min', lo], ['SOC avg', avg], ['SOC max', hi]]) tile(k, x == null ? null : `${p(x)} %`); }
-  if (has('DISCHRG_LMT')) { const w = get('DISCHRG_LMT');
-    tile('Discharge limit', w == null ? null : `${(w / 1000).toFixed(1)} kW`, null,
-         w == null ? '' : w === 0 ? 'bad' : w < 20000 ? 'warn' : 'ok'); }
-  if (has('MAX_CHRG')) { const w = get('MAX_CHRG');
-    tile('Charge limit', w == null ? null : `${(w / 1000).toFixed(1)} kW`, null, w === 0 ? 'warn' : ''); }
+  }
+  // this drive's worst: max ΔV below ΔV, lowest SOC below SOC, then the lowest voltage next to the sag at the crank
   const ex = extremes();
   if (ex) {
-    const since = 'since ' + new Date(Date.now() - (now - ex.from)).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).replace(/\s?[AP]M$/i, '');
-    if (has('SOC')) tile('Lowest SOC', isFinite(ex.soc) ? `${ex.soc.toFixed(1)} %` : null, since, ex.soc < 10 ? 'bad' : ex.soc < 20 ? 'warn' : '');
+    const clock = t => new Date(Date.now() - (now - t)).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).replace(/\s?[AP]M$/i, '');
+    const since = 'since ' + clock(ex.from);
     if (has('DEL_MOD_V')) tile('Max ΔV', ex.dv < 0 ? null : `${ex.dv.toFixed(2)} V`, since, ex.dv > 1.5 ? 'bad' : ex.dv > 0.5 ? 'warn' : 'ok');
+    if (has('SOC')) tile('Lowest SOC', isFinite(ex.soc) ? `${ex.soc.toFixed(1)} %` : null, since, ex.soc < 10 ? 'bad' : ex.soc < 20 ? 'warn' : '');
     tile('Min pack V', `${ex.v.toFixed(1)} V`, since);
+    const sag = RD && RD.level != null && RD.R > 0 ? RD.R : null;      // blank when the crank wasn't seen; amber where the start-up check flags it
+    tile('Crank sag', sag == null ? null : `${sag.toFixed(2)} V/A`, sag == null ? '' : 'at ' + clock(RD.crankAt), sag > RT.crank_r ? 'warn' : '');
   }
+  if (has('MIN_SOC')) {
+    for (const [k, n] of [['Min SOC', 'MIN_SOC'], ['Avg SOC', 'AVG_SOC'], ['Max SOC', 'MAX_SOC']]) { const x = getSlow(n); tile(k, x == null ? null : `${x.toFixed(0)} %`); }
+  }
+  if (has('DISCHRG_LMT')) { const w = get('DISCHRG_LMT');
+    tile('Discharge limit', w == null ? null : `${(w / 1000).toFixed(1)} kW`); }
+  if (has('MAX_CHRG')) { const w = get('MAX_CHRG');
+    tile('Charge limit', w == null ? null : `${(w / 1000).toFixed(1)} kW`, null, w === 0 ? 'warn' : ''); }
   minor = true;
-  if (has('RPM')) tile('Engine', rpm == null ? null : rpm > 300 ? 'running' : 'off',
-                       rpm == null ? '' : `${rpm.toFixed(0)} rpm`, rpm > 300 ? 'ok' : '');
   let mode = null;
   if (!busAwake) mode = 'car off';
   else if (rpm != null && amps != null) {
@@ -757,9 +833,9 @@ function updateStatus(now) {
     else if (moving === false) mode = amps < -2 ? 'charging' : 'stopped';
   }
   if (has('RPM')) tile('Drive mode', mode);
-  if (has('VSS')) { const v = get('VSS'); tile('Speed', v == null ? null : `${v.toFixed(0)} km/h`, v == null ? '' : `${(v / 1.609).toFixed(0)} mph`); }
-  if (has('HEV_VEHSTAT')) { const s = get('HEV_VEHSTAT'); tile('HEV status', s == null ? null : s === 0 ? 'normal' : `code ${s}`, null, s === 0 ? 'ok' : 'warn'); }
-  if (has('BATPAC_STAT')) { const s = get('BATPAC_STAT'); tile('Pack status', s == null ? null : s === 0 ? 'OK' : `code ${s}`, null, s === 0 ? 'ok' : 'warn'); }
+  const pk = parked(now);
+  tile('Parked for', pk ? span(pk[0]) + (pk[2] ? '+' : '') : null, !pk ? 'no earlier drive seen' : pk[2] ? 'logger asleep' :
+    'since ' + new Date(pk[1]).toLocaleString([], { ...(pk[0] > 72e6 ? { weekday: 'short' } : {}), hour: 'numeric', minute: '2-digit' }));
   if (dragItem && dragItem.parentNode === $('status')) return;      // don't redraw tiles under a drag
   const dflt = tiles.map(t => t.key), saved = loadOrder('tiles');
   // a tile the saved order doesn't know yet goes next to its usual neighbor, not to the end
@@ -770,7 +846,8 @@ function updateStatus(now) {
 }
 
 /* ---- order of tiles and plots: Arrange mode, saved per browser ---- */
-function loadOrder(kind) { try { const o = JSON.parse(localStorage.getItem('feh.order.' + kind)); return Array.isArray(o) ? o : []; } catch (e) { return []; } }
+const RENAMED = { 'SOC min': 'Min SOC', 'SOC avg': 'Avg SOC', 'SOC max': 'Max SOC' };    // saved orders keep their place
+function loadOrder(kind) { try { const o = JSON.parse(localStorage.getItem('feh.order.' + kind)); return Array.isArray(o) ? o.map(k => RENAMED[k] || k) : []; } catch (e) { return []; } }
 function saveOrder(kind, order) { try { if (order) localStorage.setItem('feh.order.' + kind, JSON.stringify(order)); else localStorage.removeItem('feh.order.' + kind); } catch (e) {} }
 /* sort names in place: saved order first, then the default order, then by name */
 function sortByOrder(names, saved, dflt) {
@@ -1036,6 +1113,7 @@ const linked = () => !!(device && device.gatt && device.gatt.connected);
 $('example').onclick = startDemo;
 
 $('connect').onclick = connect;
+$('c-link').onclick = () => document.querySelector('header').classList.toggle('full');   // phones cut long messages short
 $('dtc-refresh').onclick = () => refreshDtc().catch(e => $('dtc-when').textContent = 'refresh failed');
 for (const b of document.querySelectorAll('#tabs button')) b.onclick = () => {
   for (const x of document.querySelectorAll('#tabs button')) x.classList.toggle('sel', x === b);
