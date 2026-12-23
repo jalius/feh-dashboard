@@ -73,10 +73,10 @@ header .chip { font-size:11px; padding:1px 7px }
 .tile { border:1px solid var(--line); border-radius:8px; padding:6px 10px; background:var(--card) }
 .tile .k { font-size:11px; color:var(--mute); text-transform:uppercase; letter-spacing:.04em }
 .tile .v { font-size:18px; font-weight:600; font-variant-numeric:tabular-nums; line-height:1.3 }
-.tile .s { font-size:12px; color:var(--mute); font-variant-numeric:tabular-nums }
+.tile .s { font-size:13px; font-weight:600; color:var(--ink); font-variant-numeric:tabular-nums }
 .tile.ok .v { color:var(--ok) } .tile.warn .v { color:var(--warn) } .tile.bad .v { color:var(--bad) }
 .tile.stale .v { color:var(--mute) }
-.tile.minor { padding:4px 8px; opacity:.85 } .tile.minor .v { font-size:14px } .tile.minor .s { font-size:11px }
+.tile.minor { padding:4px 8px; opacity:.85 } .tile.minor .v { font-size:14px } .tile.minor .s { font-size:12px }
 .strip { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:8px }
 .strip:empty { display:none }
 .mini { display:inline-flex; align-items:baseline; gap:6px; border:1px solid var(--line); border-radius:999px;
@@ -93,7 +93,7 @@ header .chip { font-size:11px; padding:1px 7px }
 /* Arrange mode: drag tiles and plots (mouse or touch); the page doesn't scroll under a finger on an item */
 #arrange-bar { display:none; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:10px; padding:6px 10px;
                border:1px dashed var(--acc); border-radius:8px; color:var(--acc); font-size:13px }
-body.arranging #arrange-bar { display:flex }
+body.arranging #arrange-bar { display:flex; position:sticky; top:0; z-index:3; background:var(--bg) }   /* Done stays in reach */
 body.arranging .tile, body.arranging .plot { cursor:grab; touch-action:none; user-select:none; -webkit-user-select:none;
                outline:1px dashed var(--line); outline-offset:-1px }
 body.arranging .plot canvas { touch-action:none; pointer-events:none }
@@ -115,7 +115,7 @@ body.arranging .grip { display:inline }
   canvas { height:90px }
   .status { grid-template-columns:repeat(2, minmax(0, 1fr)) }
 }
-#nodev { display:none; margin-top:10px }
+#nodev { margin-top:10px }
 /* phones held upright: digits sized to fill their tile, so the numbers read at a glance. Fast-changing tiles get the
  * largest digits, the slow ones (.minor) sit three across. cqw = 1 % of the tile's own width. */
 @media (max-width: 640px) and (orientation: portrait) {
@@ -127,20 +127,22 @@ body.arranging .grip { display:inline }
   #tab-battery { padding:0; border:0; background:none }
   .status { grid-template-columns:repeat(6, minmax(0, 1fr)); gap:4px }
   .tile, .tile.minor { container-type:inline-size; grid-column:span 3; padding:4px 7px 5px; opacity:1; min-width:0; overflow:hidden }
-  .tile.minor { grid-column:span 2 }
+  .tile.minor, .tile[data-key^="SOC "] { grid-column:span 2 }
+  .tile.minor:is([data-key="HEV status"], [data-key="Pack status"]) { grid-column:span 3 }
   .tile .k, .tile .s, .tile.minor .s { font-size:11px; line-height:1.2; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+  .tile .s, .tile.minor .s { font-size:15px }                 /* has to be readable from the driver's seat */
   .tile .v, .tile.minor .v { font-size:27cqw; line-height:1.02; font-weight:700; letter-spacing:-.035em; white-space:nowrap }
   .tile .v .u { font-size:.42em; font-weight:600; letter-spacing:0; color:var(--mute) }
-  .tile:is([data-key="Pack voltage"], [data-key="Pack current"]) .v { font-size:30cqw }
+  .tile:is([data-key="Pack voltage"], [data-key="Pack current"]) .v { font-size:28cqw }
   .tile:is([data-key="Pack voltage"], [data-key="Pack current"]) .v .u { font-size:.32em }
   /* tiles that show words */
-  .tile.minor:is([data-key="Engine"], [data-key="HEV status"], [data-key="Pack status"]) .v { font-size:19cqw; line-height:1.45 }
+  .tile.minor[data-key="Engine"] .v { font-size:19cqw; line-height:1.45 }
+  .tile.minor:is([data-key="HEV status"], [data-key="Pack status"]) .v { font-size:13cqw; line-height:1.2 }
   .tile.minor[data-key="Drive mode"] .v { font-size:12.4cqw; line-height:2.2 }
-  .tile[data-key="Drive mode"] .s { visibility:hidden }
   .tile[data-key="Start-up"] { grid-column:1/-1; display:grid; grid-template-columns:auto 1fr; column-gap:10px; align-items:center }
   .tile[data-key="Start-up"] .k { grid-column:1/-1 }
   .tile[data-key="Start-up"] .v { font-size:28px; line-height:1.15 }
-  .tile[data-key="Start-up"] .s { font-size:12px; white-space:normal }
+  .tile[data-key="Start-up"] .s { font-size:14px; white-space:normal }
 }
 </style>
 </head>
@@ -160,7 +162,6 @@ body.arranging .grip { display:inline }
   </span>
   <span class="menu-wrap"><button id="sig-btn">Signals ▾</button><div id="menu" hidden></div></span>
   <button id="arrange" title="Drag tiles and plots into the order you want">Arrange</button>
-  <button id="example" title="Fake live data, to try the dashboard without the WiCAN">Example</button>
   <button class="primary" id="connect">Connect</button>
 </header>
 <main>
@@ -196,11 +197,11 @@ body.arranging .grip { display:inline }
   <section class="card" id="tab-battery">
     <div id="arrange-bar">Drag tiles and plots to reorder them. The order is remembered in this browser.
       <span class="spacer"></span><button id="arrange-reset">Default order</button><button class="primary" id="arrange-done">Done</button></div>
+    <div id="empty">Click Connect and choose FEH-Logger. Needs Chrome or Edge (Web Bluetooth); on iPhone use the Bluefy browser.
+      <div id="nodev">No FEH-Logger found? <button id="example" title="Fake live data, to try the dashboard without the WiCAN">Show example data</button> to try the dashboard.</div></div>
     <div class="status" id="status"></div>
     <div class="strip" id="strip"></div>
     <div class="plots" id="plots"></div>
-    <div id="empty">Click Connect and choose FEH-Logger. Needs Chrome or Edge (Web Bluetooth); on iPhone use the Bluefy browser.
-      <div id="nodev">No FEH-Logger found? <button id="example2">Show example data</button> to try the dashboard.</div></div>
     <p class="note">Hover or drag across any plot to read every signal at that moment; otherwise each shows its latest value.
       Values arrive over BLE as snapshots (default 10 per second); the SD card log has every reading.</p>
   </section>
@@ -686,16 +687,31 @@ function readyTile(now) {                                   // [value, sub, clas
                `charged ${r.ah.toFixed(2)}/${RT.clear_ah} Ah`;
   return ['let it charge', `${r.reasons.join(', ')} · ${need}${tail}`, lim != null && lim === 0 ? 'bad' : 'warn'];
 }
+/* Lowest pack voltage and highest module spread of this drive, from the plots' readings (so the back-filled history
+ * counts too) and kept after the plots drop them. Two minutes without a reading = a new drive. */
+let ext = null;
+function extremes() {
+  const V = plots.HV_V ? plots.HV_V.pts : [], D = plots.DEL_MOD_V ? plots.DEL_MOD_V.pts : [];
+  if (!V.length) return ext;
+  let i = V.length - 1;
+  while (i > 0 && V[i][0] - V[i - 1][0] < 120000) i--;
+  const from = V[i][0];
+  if (!ext || from - ext.last > 120000) ext = { from, last: 0, v: Infinity, dv: -1 };
+  ext.from = Math.min(ext.from, from); ext.last = V[V.length - 1][0];
+  for (; i < V.length; i++) if (V[i][1] > 0 && V[i][1] < ext.v) ext.v = V[i][1];
+  for (const [t, d] of D) if (t >= from && d > ext.dv) ext.dv = d;
+  return isFinite(ext.v) ? ext : null;
+}
 const STALE_MS = 5000;
 function updateStatus(now) {
   const get = n => (last[n] && now - last[n].t < STALE_MS) ? last[n].v : null;
+  const getSlow = n => (last[n] && now - last[n].t < 3 * STALE_MS) ? last[n].v : null;   // read only every 5 s: allow a missed one
   const has = n => sigs.some(s => s[0] === n);
-  const f = c => (c * 9 / 5 + 32).toFixed(0);
   const rpm = get('RPM'), vss = get('VSS'), amps = get('HV_A'), volts = get('HV_V'), soc = get('SOC');
   const tiles = [];
   let minor = false;                                       // tiles after the battery group are drawn smaller
   const tile = (k, v, s, cls) => tiles.push({ key: k, html: `<div class="tile ${minor ? 'minor ' : ''}${v == null ? 'stale' : cls || ''}" data-key="${k}">` +
-    `<div class="k"><span class="grip">⋮⋮</span>${k}</div><div class="v">${v == null ? '–' : String(v).replace(/^(-?[\d.]+) (.+)$/, '$1<span class="u"> $2</span>')}</div><div class="s">${s || '&nbsp;'}</div></div>` });
+    `<div class="k"><span class="grip">⋮⋮</span>${k}</div><div class="v">${v == null ? '–' : String(v).replace(/^(-?[\d.]+) (.+)$/, '$1<span class="u"> $2</span>')}</div>${s == null ? '' : `<div class="s">${s || '&nbsp;'}</div>`}</div>` });   // no s = no second line
   const rt = readyTile(now);
   if (rt) tile('Start-up', rt[0], rt[1], rt[2]);
   /* battery first. Colors use the logger's trigger levels (config.json): module ΔV > 0.5 V, discharge limit < 20 kW */
@@ -704,15 +720,22 @@ function updateStatus(now) {
   if (has('HV_A')) tile('Pack current', amps == null ? null : `${amps.toFixed(1)} A`,
                         amps == null ? '' : amps > 0.5 ? 'discharging' : amps < -0.5 ? 'charging' : 'idle');
   if (has('DEL_MOD_V')) { const d = get('DEL_MOD_V');
-    tile('Module ΔV', d == null ? null : `${d.toFixed(2)} V`, 'spread between modules', d == null ? '' : d > 1.5 ? 'bad' : d > 0.5 ? 'warn' : 'ok'); }
-  if (has('SOC')) { const lo = get('MIN_SOC'), avg = get('AVG_SOC'), hi = get('MAX_SOC'), p = x => x == null ? '–' : x.toFixed(0);
+    tile('Module ΔV', d == null ? null : `${d.toFixed(2)} V`, null, d == null ? '' : d > 1.5 ? 'bad' : d > 0.5 ? 'warn' : 'ok'); }
+  if (has('SOC')) { const lo = getSlow('MIN_SOC'), avg = getSlow('AVG_SOC'), hi = getSlow('MAX_SOC'), p = x => x == null ? '–' : x.toFixed(0);
     tile('State of charge', soc == null ? null : `${soc.toFixed(1)} %`,
-         (has('MIN_SOC') ? `min ${p(lo)} · avg ${p(avg)} · max ${p(hi)}` : ''), soc == null ? '' : soc < 10 ? 'bad' : soc < 20 ? 'warn' : ''); }
+         null, soc == null ? '' : soc < 10 ? 'bad' : soc < 20 ? 'warn' : '');
+    if (has('MIN_SOC')) for (const [k, x] of [['SOC min', lo], ['SOC avg', avg], ['SOC max', hi]]) tile(k, x == null ? null : `${p(x)} %`); }
+  const ex = extremes();
+  if (ex) {
+    const since = 'since ' + new Date(Date.now() - (now - ex.from)).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    if (has('DEL_MOD_V')) tile('Max ΔV', ex.dv < 0 ? null : `${ex.dv.toFixed(2)} V`, since, ex.dv > 1.5 ? 'bad' : ex.dv > 0.5 ? 'warn' : 'ok');
+    tile('Min pack voltage', `${ex.v.toFixed(1)} V`, since);
+  }
   if (has('DISCHRG_LMT')) { const w = get('DISCHRG_LMT');
-    tile('Discharge limit', w == null ? null : `${(w / 1000).toFixed(1)} kW`, w === 0 ? 'pack can’t discharge' : 'allowed by BECM',
+    tile('Discharge limit', w == null ? null : `${(w / 1000).toFixed(1)} kW`, null,
          w == null ? '' : w === 0 ? 'bad' : w < 20000 ? 'warn' : 'ok'); }
   if (has('MAX_CHRG')) { const w = get('MAX_CHRG');
-    tile('Charge limit', w == null ? null : `${(w / 1000).toFixed(1)} kW`, w === 0 ? 'pack can’t charge' : 'allowed by BECM', w === 0 ? 'warn' : ''); }
+    tile('Charge limit', w == null ? null : `${(w / 1000).toFixed(1)} kW`, null, w === 0 ? 'warn' : ''); }
   minor = true;
   if (has('RPM')) tile('Engine', rpm == null ? null : rpm > 300 ? 'running' : 'off',
                        rpm == null ? '' : `${rpm.toFixed(0)} rpm`, rpm > 300 ? 'ok' : '');
@@ -724,16 +747,15 @@ function updateStatus(now) {
     else if (moving === true) mode = amps < -2 ? 'regen' : 'electric';
     else if (moving === false) mode = amps < -2 ? 'charging' : 'stopped';
   }
-  if (has('RPM')) tile('Drive mode', mode, 'derived from rpm, speed, current');
+  if (has('RPM')) tile('Drive mode', mode);
   if (has('VSS')) { const v = get('VSS'); tile('Speed', v == null ? null : `${v.toFixed(0)} km/h`, v == null ? '' : `${(v / 1.609).toFixed(0)} mph`); }
-  if (has('ECT')) { const t = get('ECT'); tile('Coolant', t == null ? null : `${t.toFixed(0)} °C`, t == null ? '' : `${f(t)} °F`,
-                                                t != null && t > 110 ? 'bad' : t != null && t > 100 ? 'warn' : ''); }
-  if (has('AVG_TEMP')) { const t = get('AVG_TEMP'); tile('Battery temp', t == null ? null : `${t.toFixed(0)} °C`, t == null ? '' : `${f(t)} °F`); }
-  if (has('HEV_VEHSTAT')) { const s = get('HEV_VEHSTAT'); tile('HEV status', s == null ? null : s === 0 ? 'normal' : `code ${s}`, '0 = normal', s === 0 ? 'ok' : 'warn'); }
-  if (has('BATPAC_STAT')) { const s = get('BATPAC_STAT'); tile('Pack status', s == null ? null : s === 0 ? 'OK' : `code ${s}`, '0 = pack OK', s === 0 ? 'ok' : 'warn'); }
-  if (has('AAT')) { const t = get('AAT'); tile('Outside', t == null ? null : `${t.toFixed(0)} °C`, t == null ? '' : `${f(t)} °F`); }
+  if (has('HEV_VEHSTAT')) { const s = get('HEV_VEHSTAT'); tile('HEV status', s == null ? null : s === 0 ? 'normal' : `code ${s}`, null, s === 0 ? 'ok' : 'warn'); }
+  if (has('BATPAC_STAT')) { const s = get('BATPAC_STAT'); tile('Pack status', s == null ? null : s === 0 ? 'OK' : `code ${s}`, null, s === 0 ? 'ok' : 'warn'); }
   if (dragItem && dragItem.parentNode === $('status')) return;      // don't redraw tiles under a drag
-  const keys = sortByOrder(tiles.map(t => t.key), loadOrder('tiles'), tiles.map(t => t.key));
+  const dflt = tiles.map(t => t.key), saved = loadOrder('tiles');
+  // a tile the saved order doesn't know yet goes next to its usual neighbor, not to the end
+  if (saved.length) dflt.forEach((k, i) => { if (!saved.includes(k)) saved.splice(i ? saved.indexOf(dflt[i - 1]) + 1 : 0, 0, k); });
+  const keys = sortByOrder(dflt.slice(), saved, dflt);
   const html = Object.fromEntries(tiles.map(t => [t.key, t.html]));
   $('status').innerHTML = keys.map(k => html[k]).join('');
 }
@@ -750,7 +772,7 @@ function rememberOrder(kind, box) {
   const here = [...box.children].map(e => e.dataset.key).filter(Boolean), set = new Set(here);
   saveOrder(kind, here.concat(loadOrder(kind).filter(n => !set.has(n))));   // keep places of items not shown now
 }
-let dragItem = null;
+let dragItem = null, dragFrom = 0, dragEdge = false;
 function setArranging(on) {
   document.body.classList.toggle('arranging', on);
   $('arrange').classList.toggle('sel', on);
@@ -771,12 +793,17 @@ document.addEventListener('pointerdown', e => {
   if (!it) return;
   e.preventDefault();
   dragItem = it; it.classList.add('dragging');
+  dragFrom = e.clientY; dragEdge = false;
   try { it.setPointerCapture(e.pointerId); } catch (err) {}
 });
 document.addEventListener('pointermove', e => {
   if (!dragItem) return;
   e.preventDefault();
-  if (e.clientY < 50) scrollBy(0, -12); else if (e.clientY > innerHeight - 50) scrollBy(0, 12);   // scroll while dragging
+  // scroll while dragging, but only once the finger has really moved toward that edge: a tap or a resting finger near
+  // the bottom jitters by a pixel or two, and used to run the page all the way down
+  const dy = e.clientY - dragFrom, edge = e.clientY < 50 ? -1 : e.clientY > innerHeight - 50 ? 1 : 0;
+  if (dy * edge > 24) dragEdge = true;
+  if (!edge) dragEdge = false; else if (dragEdge) scrollBy(0, 12 * edge);
   const box = dragItem.parentNode;
   const over = [...box.children].find(c => {
     if (c === dragItem || c.style.display === 'none') return false;
@@ -965,15 +992,16 @@ let demoSoc = 52;
 function startDemo() {
   if (demoTimer) return;
   if (device && device.gatt && device.gatt.connected) return;
-  sigs = DEMO_SIGS; last = {};
+  sigs = DEMO_SIGS; last = {}; ext = null;
   for (const k in plots) plots[k].pts = [];
   chip('c-link', 'example data (not the car)', 'demo'); chip('c-bus', 'bus awake (example)', 'demo'); chip('c-file', 'example');
   $('fw-run').textContent = 'example'; $('fw-other').textContent = '–'; $('fw-file').textContent = '–';
   showWake({ reset: 'example' }, null);
   renderDtc({ t: 1, scanning: false, mods: [['PCM', '7E0', 'KWP', '', []], ['BCM', '745', 'KWP', '', [['P0A7D', -1, 0x20]]]] });
-  ensurePlots(); $('nodev').style.display = 'none';
+  ensurePlots();
   const t0 = performance.now();
   demoTimer = setInterval(() => {
+    if (linked()) { stopDemo(); return; }                  // the logger came back: never mix example and real readings
     const vals = demoValues((performance.now() - t0) / 1000);
     const dv = new DataView(new ArrayBuffer(8 + 4 * sigs.length));
     dv.setUint8(0, 1); dv.setUint8(1, 1); dv.setUint8(2, 0); dv.setUint8(3, sigs.length);
@@ -985,9 +1013,18 @@ function stopDemo() {
   if (!demoTimer) return;
   clearInterval(demoTimer); demoTimer = null; last = {};
   for (const k in plots) plots[k].pts = [];
+  // nothing made up may stay on screen, least of all the example's start-up result
+  RD = null; ext = null; busAwake = false; updateStatus(performance.now());
+  chip('c-bus', 'bus ?');
+  if ($('c-file').textContent === 'example') chip('c-file', 'no run file');
+  if (lastScanT === 1) {                                    // 1 = the example's codes; leave a real reading alone
+    lastScanT = 0;
+    $('dtc-body').innerHTML = '<tr><td colspan="4" class="mute">Connect to read trouble codes.</td></tr>';
+    $('dtc-count').textContent = ''; $('dtc-when').textContent = 'not read yet';
+  }
 }
+const linked = () => !!(device && device.gatt && device.gatt.connected);
 $('example').onclick = startDemo;
-$('example2').onclick = startDemo;
 
 $('connect').onclick = connect;
 $('dtc-refresh').onclick = () => refreshDtc().catch(e => $('dtc-when').textContent = 'refresh failed');
@@ -1002,7 +1039,7 @@ $('other').onclick = async () => {
   await ctrl.writeValue(new Uint8Array([1]));
   chip('c-link', 'rebooting to the other firmware', 'off');
 };
-if (!navigator.bluetooth) { chip('c-link', 'no Web Bluetooth in this browser', 'off'); $('nodev').style.display = 'block'; }
+if (!navigator.bluetooth) { chip('c-link', 'no Web Bluetooth in this browser', 'off'); }
 for (const b of document.querySelectorAll('#win button')) b.onclick = () => {
   windowMs = +b.dataset.s * 1000;
   for (const x of document.querySelectorAll('#win button')) x.classList.toggle('sel', x === b);
@@ -1011,6 +1048,7 @@ function frame() {
   const now = performance.now();
   for (const k in plots) if (modeOf(k) === 'show') draw(plots[k], now);
   updateChips(now);
+  $('empty').style.display = demoTimer || linked() ? 'none' : '';   // help text + example offer whenever nothing is connected
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
