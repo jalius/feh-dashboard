@@ -17,6 +17,8 @@
           --warn:#f59e0b; --bad:#f87171; --ok:#4ade80; --grid:#232830; --cur:#a78bfa; }
 }
 * { box-sizing:border-box }
+/* newer Safari moves the page itself when content changes (scroll anchoring); with live numbers that fights a scrolling finger */
+html, body { overflow-anchor:none }
 html { -webkit-text-size-adjust:100%; text-size-adjust:100% }      /* iOS: no enlarged text in the Tools tab */
 body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif }
 header { position:sticky; top:0; z-index:2; background:var(--bg); display:flex; flex-wrap:wrap; gap:8px; align-items:center;
@@ -763,8 +765,14 @@ function updateStatus(now) {
   if (saved.length) dflt.forEach((k, i) => { if (!saved.includes(k)) saved.splice(i ? saved.indexOf(dflt[i - 1]) + 1 : 0, 0, k); });
   const keys = sortByOrder(dflt.slice(), saved, dflt);
   const html = Object.fromEntries(tiles.map(t => [t.key, t.html]));
-  showTiles(keys, html);
+  tilesDue = [keys, html];
+  if (!scrolling()) flushTiles();
 }
+/* Nothing on the page changes while it is moving: the newest numbers wait until 0.2 s after the last movement */
+let scrollAt = -1e9, tilesDue = null;
+addEventListener('scroll', () => { scrollAt = performance.now(); }, { passive: true });
+const scrolling = () => performance.now() - scrollAt < 200;
+function flushTiles() { if (tilesDue && !dragItem) { showTiles(...tilesDue); tilesDue = null; } }
 /* A tap on a tile or plot does nothing, but iOS remembers it: touch again and drag, and it's "select text", not a scroll. Swallowing
  * the tap keeps the next drag a scroll. Buttons keep theirs, and so does a tap that closes the Signals menu. */
 document.addEventListener('touchend', e => {
@@ -1085,12 +1093,14 @@ for (const b of document.querySelectorAll('#win button')) b.onclick = () => {
 };
 function frame() {
   const now = performance.now();
+  requestAnimationFrame(frame);
+  if (scrolling()) return;
+  flushTiles();
   for (const k in plots) if (modeOf(k) === 'show') draw(plots[k], now);
   updateChips(now);
   // help text + example offer whenever nothing is connected; not while reconnecting to the car: it sits above the tiles, so
   // each dropout would push the whole page down and back (the label beside Connect says "retrying")
   $('empty').style.display = demoTimer || linked() || (device && last.HV_V) ? 'none' : '';
-  requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
 
