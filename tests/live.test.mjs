@@ -129,6 +129,15 @@ try {
     check('energy: a dropout is filled from history', near(e, 7) && e.miss === 0, e);
     const plot = await p.ev(`(() => { const x = plots.HV_A.pts.map(q => q[1]); return [Math.min(...x), Math.max(...x)]; })()`);
     check('history: current plot holds only real currents after a reconnect', plot[0] >= -61 && plot[1] <= 21, plot);
+    for (const k of ['HV_V', 'HV_A', 'SOC', 'RPM', 'HV_KW']) {           // 12 minutes of history, a dropout and a reconnect: no hole, nothing twice
+      const g = await p.ev(`(() => { const x = plots.${k}.pts.map(q => q[0]), d = x.slice(1).map((t, i) => t - x[i]); return { span: (x[x.length - 1] - x[0]) / 1000, gap: Math.max(...d), back: Math.min(...d), dense: x.length }; })()`);
+      check(`history: ${k} plot has no holes after a reconnect`, g.span > 700 && g.gap < 2300 && g.back >= 0, g);
+    }
+    const kw = await p.ev(`(() => { const x = plots.HV_KW.pts.map(q => q[1]); return [Math.min(...x), Math.max(...x)]; })()`);
+    check('history: power plot holds only real power', kw[0] > -19.6 && kw[1] < 6.6, kw);
+    const n1 = await p.ev('plots.HV_A.pts.filter(q => q[0] < performance.now() - 20000).length'); await p.ev('__drop(); 0'); await sleep(3500);
+    const n2 = await p.ev('plots.HV_A.pts.filter(q => q[0] < performance.now() - 23500).length');
+    check('history: a second reconnect adds nothing twice', Math.abs(n2 - n1) <= 4, [n1, n2]);
     await p.reload(); e = await E(p); check('energy: a page reload keeps the total', near(e, 8) && e.miss === 0, e);
     await p.car({ mode: 'hold' }); await sleep(13000); const h1 = await E(p); await sleep(3000); const h2 = await E(p);
     check('energy: repeated old values are not counted', h1.net === h2.net, [h1, h2]);
@@ -138,6 +147,22 @@ try {
     const q = await open(); await go(q, 3600); const e = await E(q);
     check('energy: first connected after an hour: about 75 % not seen', e.miss >= 74 && e.miss <= 76, e);
     check('energy: and only the 15 seen minutes counted', Math.abs(e.net - 320 * 60 * 900 / 3600) < 15, e); q.close();
+  },
+  async () => {                              // 7. tile order on a phone: voltage left of current, ΔV under current, each worst right below its live number
+    const p = await open(); await p.cmd('Emulation.setDeviceMetricsOverride', { width: 393, height: 760, deviceScaleFactor: 2, mobile: true });
+    const below = () => p.ev(`(() => { const b = k => document.querySelector('#status [data-key="' + k + '"]').getBoundingClientRect();
+      return [['Module ΔV', 'Max ΔV'], ['Pack voltage', 'Min pack V'], ['State of charge', 'Lowest SOC']].map(([x, y]) => Math.abs(b(x).left - b(y).left) < 2 && b(y).top > b(x).top && b(y).top - b(x).bottom < 12)
+        .concat(b('Pack voltage').top === b('Pack current').top && b('Pack voltage').left < b('Pack current').left, b('Module ΔV').left === b('Pack current').left && b('Module ΔV').top > b('Pack current').top); })()`);
+    const order = () => p.ev(`[...document.querySelectorAll('#status .tile')].map(e => e.dataset.key)`);
+    const save = o => p.ev(`localStorage.setItem('feh.order.tiles', ${JSON.stringify(JSON.stringify(o))}); 0`);
+    let b = await below(); check('order: default has the pairs', b.every(Boolean), b);
+    await p.ev(`localStorage.removeItem('feh.order.pairs')`);
+    await save(['Start-up', 'Min pack V', 'Pack voltage', 'Module ΔV', 'Pack current', 'State of charge', 'Max ΔV', 'Lowest SOC', 'Crank sag', 'Min SOC', 'Avg SOC', 'Max SOC', 'Discharge limit', 'Charge limit', 'Drive mode', 'Parked for']);
+    await p.reload(); b = await below(); check('order: an older saved order gets the pairs', b.every(Boolean), b);
+    if (process.env.SHOT) await p.shot(process.env.SHOT);
+    const own = await order(); own.splice(1, 0, own.splice(own.indexOf('Parked for'), 1)[0]); await save(own);
+    await p.reload(); const now = await order(); check('order: your own arrangement stays after that', now.join() === own.join(), now);
+    await p.close();
   },
   ];
   await Promise.all(groups.map(g => g()));

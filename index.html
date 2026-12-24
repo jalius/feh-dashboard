@@ -837,14 +837,18 @@ function updateStatus(now) {
   tile('Parked for', pk ? span(pk[0]) : null, !pk ? 'no earlier drive seen' :
     'since ' + new Date(pk[1]).toLocaleString([], { ...(pk[0] > 72e6 ? { weekday: 'short' } : {}), hour: 'numeric', minute: '2-digit' }));
   if (dragItem && dragItem.parentNode === $('status')) return;      // don't redraw tiles under a drag
-  const dflt = tiles.map(t => t.key), saved = loadOrder('tiles');
+  const dflt = paired(tiles.map(t => t.key)), saved = loadOrder('tiles');
   if (saved.includes('Crank sag') && !saved.includes('Energy')) {    // an order from before Energy: it takes Crank sag's place, which joins the limits
     saved[saved.indexOf('Crank sag')] = 'Energy';
     saved.splice(Math.max(saved.indexOf('Discharge limit'), saved.indexOf('Charge limit'), saved.indexOf('Energy')) + 1, 0, 'Crank sag');
   }
   // a tile the saved order doesn't know yet goes next to its usual neighbor, not to the end
   if (saved.length) dflt.forEach((k, i) => { if (!saved.includes(k)) saved.splice(i ? saved.indexOf(dflt[i - 1]) + 1 : 0, 0, k); });
-  const keys = sortByOrder(dflt.slice(), saved, dflt);
+  let keys = sortByOrder(dflt.slice(), saved, dflt);
+  if (saved.length && !pairsDone()) {                      // once: an order saved before the pairs gets them too; after that, Arrange has the last word
+    keys = paired(keys);
+    if (!demoTimer && PAIRS.every(k => keys.includes(k))) { saveOrder('tiles', keys); pairsDone(true); }
+  }
   const html = Object.fromEntries(tiles.map(t => [t.key, t.html]));
   tilesDue = [keys, html];
   if (!scrolling()) flushTiles();
@@ -892,7 +896,17 @@ function sortByOrder(names, saved, dflt) {
   const r = n => { const i = saved.indexOf(n); if (i >= 0) return i; const j = dflt.indexOf(n); return 10000 + (j < 0 ? 999 : j); };
   return names.sort((a, b) => r(a) - r(b) || a.localeCompare(b));
 }
+/* The owner's fixed layout, two columns on a phone: voltage and current side by side on top, each live number with this drive's
+ * worst right below it. Known by heart: don't reorder it when adding tiles. */
+const PAIRS = ['Pack voltage', 'Pack current', 'Min pack V', 'Module ΔV', 'State of charge', 'Max ΔV', 'Lowest SOC', 'Energy'];
+function paired(keys) {                    // the eight together, in that order, where the first of them stood
+  const at = keys.findIndex(k => PAIRS.includes(k)), rest = keys.filter(k => !PAIRS.includes(k));
+  if (at >= 0) rest.splice(at, 0, ...PAIRS.filter(k => keys.includes(k)));
+  return rest;
+}
+function pairsDone(set) { try { if (set) localStorage.setItem('feh.order.pairs', '1'); return !!localStorage.getItem('feh.order.pairs'); } catch (e) { return false; } }
 function rememberOrder(kind, box) {
+  if (kind === 'tiles') pairsDone(true);
   const here = [...box.children].map(e => e.dataset.key).filter(Boolean), set = new Set(here);
   saveOrder(kind, here.concat(loadOrder(kind).filter(n => !set.has(n))));   // keep places of items not shown now
 }
@@ -1009,6 +1023,21 @@ const HIST_S = 900;
 let hist = null;                           // transfer in progress
 function histChip(text) { const c = $('c-hist'); c.hidden = !text; c.textContent = text || ''; }
 
+/* history into a plot, only for seconds it has no reading of its own for (live data re-plots at least every 1.1 s):
+ * before connecting, and dropouts. add: [time, value, start of its second], in order */
+function plotFill(p, add) {
+  const old = p.pts, out = [];
+  let i = 0;
+  for (const [t, v, s] of add) {
+    while (i < old.length && old[i][0] < s - 200) out.push(old[i++]);
+    if (i < old.length ? old[i][0] <= s + 1200 : old.length) continue;    // already has one, or newer than all of them: live is on its way
+    out.push([t, v]);
+  }
+  while (i < old.length) out.push(old[i++]);
+  p.pts = out;
+  if (out.length) p.updated = Math.max(p.updated, out[out.length - 1][0]);
+}
+
 function histDecode(buf) {
   const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
   if (dv.getUint8(4) !== 1) return;
@@ -1024,17 +1053,23 @@ function histDecode(buf) {
       const q0 = dv.getInt16(d + 4 * k, true), q1 = dv.getInt16(d + 4 * k + 2, true);
       if (q0 !== -32768) secs[k] = base + ((q0 + q1) / 2 + 32767) * step;      // middle of that second's lowest and highest
     }
-    const firstLive = p.pts.length ? p.pts[0][0] : Infinity, add = [];
+    const add = [];
     for (let k = 0; k < m; k++, d += 4) {
       const q0 = dv.getInt16(d, true), q1 = dv.getInt16(d + 2, true);
       if (q0 === -32768) continue;
       const t = devOff + (end - (m - 1) + k) * 1000;     // start of that second, in browser time
       const lo = base + (q0 + 32767) * step, hi = base + (q1 + 32767) * step;
-      if (t + 750 >= firstLive) { d += (m - k) * 4; break; }   // live data takes over from here; on to the next signal
-      add.push([t + 250, lo]);
-      if (hi !== lo) add.push([t + 750, hi]);            // min then max: spikes inside a second still show
+      add.push([t + 250, lo, t]);
+      if (hi !== lo) add.push([t + 750, hi, t]);         // min then max: spikes inside a second still show
     }
-    if (add.length) { p.pts = add.concat(p.pts); p.updated = Math.max(p.updated, add[add.length - 1][0]); }
+    plotFill(p, add);
+  }
+  if (pack.HV_V && pack.HV_A && plots.HV_KW) {            // power isn't in the history: volts x amps, second by second
+    const add = [];
+    for (let k = 0; k < m; k++) if (pack.HV_V[k] != null && pack.HV_A[k] != null) {
+      const t = devOff + (end - (m - 1) + k) * 1000; add.push([t + 500, pack.HV_V[k] * pack.HV_A[k] / 1000, t]);
+    }
+    plotFill(plots.HV_KW, add);
   }
   if (pack.HV_V && pack.HV_A) energyFill(devOff + (end - (m - 1)) * 1000, pack.HV_V, pack.HV_A);
 }
