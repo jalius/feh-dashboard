@@ -160,7 +160,7 @@ body.arranging .grip { display:inline }
   #tab-battery { padding:0; border:0; background:none }
   .status { grid-template-columns:repeat(6, minmax(0, 1fr)); gap:4px }
   .tile, .tile.minor { container-type:inline-size; grid-column:span 3; padding:4px 7px 5px; opacity:1; min-width:0; overflow:hidden }
-  .tile.minor, .tile:is([data-key="Min SOC"], [data-key="Avg SOC"], [data-key="Max SOC"]) { grid-column:span 2 }
+  .tile.minor, .tile:is([data-key="Min SOC"], [data-key="Avg SOC"], [data-key="Max SOC"], [data-key="Discharge limit"], [data-key="Charge limit"], [data-key="Crank sag"]) { grid-column:span 2 }
   .tile .k, .tile .s, .tile.minor .s { font-size:11px; line-height:1.2; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
   .tile .s, .tile.minor .s { font-size:15px }                 /* has to be readable from the driver's seat */
   .tile .v, .tile.minor .v { font-size:27cqw; line-height:1.02; font-weight:700; letter-spacing:-.035em; white-space:nowrap }
@@ -168,9 +168,11 @@ body.arranging .grip { display:inline }
   .tile:is([data-key="Pack voltage"], [data-key="Pack current"]) .v { font-size:28cqw }
   .tile:is([data-key="Pack voltage"], [data-key="Pack current"]) .v .u { font-size:.32em }
   /* this drive's worst: smaller than the live numbers, "since" at the right of the name */
-  .tile:is([data-key="Max ΔV"], [data-key="Lowest SOC"], [data-key="Min pack V"], [data-key="Crank sag"]) { display:grid; grid-template-columns:auto 1fr; align-items:baseline }
-  .tile:is([data-key="Max ΔV"], [data-key="Lowest SOC"], [data-key="Min pack V"], [data-key="Crank sag"]) .v { grid-area:2/1/3/3; font-size:21cqw }
-  .tile:is([data-key="Max ΔV"], [data-key="Lowest SOC"], [data-key="Min pack V"], [data-key="Crank sag"]) .s { grid-area:1/2; text-align:right; font-size:13px }
+  .tile:is([data-key="Max ΔV"], [data-key="Lowest SOC"], [data-key="Min pack V"]) { display:grid; grid-template-columns:auto 1fr; align-items:baseline }
+  .tile:is([data-key="Max ΔV"], [data-key="Lowest SOC"], [data-key="Min pack V"]) .v { grid-area:2/1/3/3; font-size:21cqw }
+  .tile:is([data-key="Max ΔV"], [data-key="Lowest SOC"], [data-key="Min pack V"]) .s { grid-area:1/2; text-align:right; font-size:13px }
+  .tile[data-key="Energy"] .v { font-size:26cqw } .tile[data-key="Energy"] .v .u { font-size:.36em }
+  .tile[data-key="Energy"] .s span { display:block; overflow:hidden; text-overflow:ellipsis }
   /* tiles that show words */
   .tile.minor:is([data-key="Drive mode"], [data-key="Parked for"]) { grid-column:span 3 }
   .tile.minor[data-key="Drive mode"] .v { font-size:12.4cqw; line-height:1.9 }
@@ -581,7 +583,7 @@ function ensurePlots() {
 function onData(ev) {
   const dv = ev.target.value, now = performance.now();
   if (dv.getUint8(0) !== 1) return;
-  const flags = dv.getUint8(1), first = dv.getUint8(2), count = dv.getUint8(3);
+  const flags = dv.getUint8(1), first = dv.getUint8(2), count = dv.getUint8(3), got = {};
   if (devOff == null) devOff = now - dv.getUint32(4, true);   // browser time of WiCAN boot: lines history up with live data
   chip('c-bus', flags & 1 ? 'bus awake' : 'bus asleep', flags & 1 ? 'on' : 'off');
   for (let k = 0; k < count; k++) {
@@ -589,6 +591,7 @@ function onData(ev) {
     if (!s) continue;
     const v = dv.getFloat32(8 + 4 * k, true);
     if (Number.isNaN(v)) continue;
+    got[s[0]] = v;
     // only plot when the value changed or 1 s passed, so slow signals keep honest step plots
     const p = plots[s[0]], prev = last[s[0]];
     if (!prev || prev.v !== v || now - prev.t > 1000) { p.pts.push([now, v]); p.updated = now; last[s[0]] = {v, t: now}; }
@@ -597,6 +600,7 @@ function onData(ev) {
   const V = last.HV_V, A = last.HV_A;
   if (V && A && first === 0) { plots.HV_KW.pts.push([now, V.v * A.v / 1000]); plots.HV_KW.updated = now; }
   busAwake = !!(flags & 1);
+  if (first === 0) energyLive(now, got.HV_V, got.HV_A);
   readyStep(now);
   if (now - statusAt > 250) { statusAt = now; updateStatus(now); }
 }
@@ -664,6 +668,74 @@ function extremes() {
   for (const [t, q] of S) if (t >= from && q > 0.5 && q < ext.soc) ext.soc = q;
   return isFinite(ext.v) ? ext : null;
 }
+/* ---- energy into (+) and out of (-) the pack this drive ----
+ * Adds up volts x amps, but only for time really seen: live readings, plus the logger's 15-minute history for the time before
+ * connecting and for dropouts. What neither covers is reported as "not seen", never estimated. `cov` lists the stretches already
+ * counted, in clock time, so nothing counts twice; it is saved, so reloading the page carries on. Voltage and current that both
+ * stand still for HOLD_MS are old values being repeated (key off): not counted. */
+const EN_KEY = 'feh.energy', HOLD_MS = 10000;
+let en = null, enPrev = null, enPend = null, enSaved = 0;
+const wallOf = t => Date.now() - (performance.now() - t);
+function energyOpen() {                    // this drive's record: carried on, or a new one
+  const boot = wallOf(devOff), wall = Date.now();
+  if (!en && !demoTimer) try { const e = JSON.parse(localStorage.getItem(EN_KEY)); if (e && e.cov && e.cov.length) en = e; } catch (e) {}
+  // same drive: the logger hasn't restarted, or it did (a crash) within 5 min of the last reading; asleep, it takes 5 min to get there
+  const end = en && en.cov.length ? en.cov[en.cov.length - 1][1] : 0;
+  if (en && Math.abs(boot - en.boot) > 30000 && wall - end > 300000) en = null;
+  if (!en) { en = { boot, from: null, in: 0, out: 0, cov: [] }; enPrev = enPend = null; }
+  else if (Math.abs(boot - en.boot) > 30000) en.boot = boot;
+  return en;
+}
+function energyAdd(a, b, wh) {             // wh into the pack, spread evenly over a..b: only the part not counted yet
+  let left = b - a;
+  for (const [x, y] of en.cov) left -= Math.max(0, Math.min(b, y) - Math.max(a, x));
+  if (left <= 0) return;
+  wh *= left / (b - a);
+  if (wh > 0) en.in += wh; else en.out -= wh;
+  const all = [...en.cov, [a, b]].sort((p, q) => p[0] - q[0]), out = [];
+  for (const [x, y] of all) { const z = out[out.length - 1]; if (z && x <= z[1] + 50) z[1] = Math.max(z[1], y); else out.push([x, y]); }
+  en.cov = out;
+}
+function energyLive(now, v, a) {
+  if (devOff == null) return;
+  energyOpen();
+  if (!(v > 50) || a == null) { enPrev = enPend = null; return; }
+  const p = enPrev, t = wallOf(now); enPrev = { t, v, a };
+  if (!p || t - p.t > 2500 || t <= p.t) { enPend = null; return; }
+  // held back until a reading changes: only then is it sure the ones before it were live
+  const wh = -(v + p.v) / 2 * (a + p.a) / 2 * (t - p.t) / 3.6e6;
+  if (!enPend) enPend = { a: p.t, seg: [] };
+  enPend.seg.push([p.t, t, wh]);
+  if (v === p.v && a === p.a) { if (t - enPend.a > HOLD_MS && Math.abs(a) > 0.1) enPend.seg = []; else if (enPend.seg.length > 6000) enPend.seg = []; return; }
+  // a long stretch without change counts only if no current flowed: then it holds no energy either way
+  for (const [x, y, w] of enPend.seg) energyAdd(x, y, w);
+  enPend = null;
+  if (!demoTimer && t - enSaved > 3000) { enSaved = t; try { localStorage.setItem(EN_KEY, JSON.stringify(en)); } catch (e) {} }
+}
+/* one value per second from `t0` (browser time); a second without readings means the car was off, so there was nothing to miss */
+function energyFill(t0, V, A) {
+  energyOpen();
+  const w0 = wallOf(t0), m = V.length, has = k => V[k] > 50 && A[k] != null, now = Date.now();
+  let first = 0; while (first < m && !has(first)) first++;
+  if (en.cov.length) { first = 0; en.to = Math.max(en.to || 0, w0); }      // up to where the history begins, whatever wasn't seen was missed
+  else if (first === m) return;
+  // the drive began at the first pack reading; if the history doesn't reach back to the logger's start, nobody knows: from its start
+  if (en.from == null) en.from = w0 <= en.boot + 5000 ? w0 + first * 1000 : en.boot;
+  for (let k = first; k < m; k++) {
+    const a = w0 + k * 1000, b = Math.min(a + 1000, now);
+    if (b <= a) break;
+    if (!has(k) && a < en.from) continue;                 // before the drive
+    if (has(k)) energyAdd(a, b, -V[k] * A[k] * (b - a) / 3.6e6);
+    else if (V[k] == null && A[k] == null) energyAdd(a, b, 0);
+  }
+  if (!demoTimer) try { localStorage.setItem(EN_KEY, JSON.stringify(en)); } catch (e) {}
+}
+function energyNow() {                     // { net, in, out, miss: % of the drive not seen }, or null
+  if (!en || !en.cov.length) return null;
+  const from = Math.min(en.from == null ? Infinity : en.from, en.cov[0][0]), end = Math.max(en.cov[en.cov.length - 1][1], en.to || 0);
+  const seen = en.cov.reduce((s, [x, y]) => s + y - x, 0);
+  return { net: en.in - en.out, in: en.in, out: en.out, miss: Math.max(0, 100 * (1 - seen / Math.max(1, end - from))) };
+}
 /* This drive's start and the end of the one before, in clock time. The logger can't say when the car was last driven: its sleep
  * counter starts over at every bump and every restart. So this browser remembers when it last saw the car running. */
 const DRIVE_KEY = 'feh.drive';
@@ -711,7 +783,7 @@ function updateStatus(now) {
   const tiles = [];
   let minor = false;                                       // tiles after the battery group are drawn smaller
   const tile = (k, v, s, cls) => tiles.push({ key: k, html: `<div class="tile ${minor ? 'minor ' : ''}${v == null ? 'stale' : cls || ''}" data-key="${k}">` +
-    `<div class="k"><span class="grip">⋮⋮</span>${k}</div><div class="v">${v == null ? '–' : String(v).replace(/^(-?[\d.]+) (.+)$/, '$1<span class="u"> $2</span>')}</div>${s == null ? '' : `<div class="s">${s || '&nbsp;'}</div>`}</div>` });   // no s = no second line
+    `<div class="k"><span class="grip">⋮⋮</span>${k}</div><div class="v">${v == null ? '–' : String(v).replace(/^([+-]?[\d.]+) (.+)$/, '$1<span class="u"> $2</span>')}</div>${s == null ? '' : `<div class="s">${s || '&nbsp;'}</div>`}</div>` });   // no s = no second line
   const rt = readyTile(now);
   // time since the engine first started; + = it was already running when we connected, so at least this long
   const run = RD && RD.crankAt != null ? (drive.rd === RD && drive.start != null ? mmss(Date.now() - drive.start) + (drive.sure ? '' : '+') : mmss(now - RD.crankAt)) : '';
@@ -730,15 +802,16 @@ function updateStatus(now) {
   }
   // this drive's worst: max ΔV below ΔV, lowest SOC below SOC, then the lowest voltage next to the sag at the crank
   const ex = extremes();
+  const clock = t => new Date(Date.now() - (now - t)).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).replace(/\s?[AP]M$/i, '');
   if (ex) {
-    const clock = t => new Date(Date.now() - (now - t)).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).replace(/\s?[AP]M$/i, '');
     const since = 'since ' + clock(ex.from);
     if (has('DEL_MOD_V')) tile('Max ΔV', ex.dv < 0 ? null : `${ex.dv.toFixed(2)} V`, since, ex.dv > 1.5 ? 'bad' : ex.dv > 0.5 ? 'warn' : 'ok');
     if (has('SOC')) tile('Lowest SOC', isFinite(ex.soc) ? `${ex.soc.toFixed(1)} %` : null, since, ex.soc < 10 ? 'bad' : ex.soc < 20 ? 'warn' : '');
     tile('Min pack V', `${ex.v.toFixed(1)} V`, since);
-    const sag = RD && RD.level != null && RD.R > 0 ? RD.R : null;      // blank when the crank wasn't seen; amber where the start-up check flags it
-    tile('Crank sag', sag == null ? null : `${sag.toFixed(2)} V/A`, sag == null ? '' : 'at ' + clock(RD.crankAt), sag > RT.crank_r ? 'warn' : '');
   }
+  const e = energyNow();
+  if (has('HV_V') && has('HV_A')) tile('Energy', e ? `${e.net >= 0.5 ? '+' : ''}${e.net.toFixed(0).replace(/^-0$/, '0')} Wh` : null, !e ? '' :
+    `<span>in <b>${e.in.toFixed(0)}</b> · out <b>${e.out.toFixed(0)}</b></span><span>${e.miss < 1 ? 'nothing missed' : `<b>${e.miss.toFixed(0)}%</b> not seen`}</span>`);
   if (has('MIN_SOC')) {
     for (const [k, n] of [['Min SOC', 'MIN_SOC'], ['Avg SOC', 'AVG_SOC'], ['Max SOC', 'MAX_SOC']]) { const x = getSlow(n); tile(k, x == null ? null : `${x.toFixed(0)} %`); }
   }
@@ -746,6 +819,10 @@ function updateStatus(now) {
     tile('Discharge limit', w == null ? null : `${(w / 1000).toFixed(1)} kW`); }
   if (has('MAX_CHRG')) { const w = get('MAX_CHRG');
     tile('Charge limit', w == null ? null : `${(w / 1000).toFixed(1)} kW`, null, w === 0 ? 'warn' : ''); }
+  if (ex) {
+    const sag = RD && RD.level != null && RD.R > 0 ? RD.R : null;      // blank when the crank wasn't seen; amber where the start-up check flags it
+    tile('Crank sag', sag == null ? null : `${sag.toFixed(2)} V/A`, sag == null ? '' : 'at ' + clock(RD.crankAt), sag > RT.crank_r ? 'warn' : '');
+  }
   minor = true;
   let mode = null;
   if (!busAwake) mode = 'car off';
@@ -761,6 +838,10 @@ function updateStatus(now) {
     'since ' + new Date(pk[1]).toLocaleString([], { ...(pk[0] > 72e6 ? { weekday: 'short' } : {}), hour: 'numeric', minute: '2-digit' }));
   if (dragItem && dragItem.parentNode === $('status')) return;      // don't redraw tiles under a drag
   const dflt = tiles.map(t => t.key), saved = loadOrder('tiles');
+  if (saved.includes('Crank sag') && !saved.includes('Energy')) {    // an order from before Energy: it takes Crank sag's place, which joins the limits
+    saved[saved.indexOf('Crank sag')] = 'Energy';
+    saved.splice(Math.max(saved.indexOf('Discharge limit'), saved.indexOf('Charge limit'), saved.indexOf('Energy')) + 1, 0, 'Crank sag');
+  }
   // a tile the saved order doesn't know yet goes next to its usual neighbor, not to the end
   if (saved.length) dflt.forEach((k, i) => { if (!saved.includes(k)) saved.splice(i ? saved.indexOf(dflt[i - 1]) + 1 : 0, 0, k); });
   const keys = sortByOrder(dflt.slice(), saved, dflt);
@@ -933,22 +1014,29 @@ function histDecode(buf) {
   if (dv.getUint8(4) !== 1) return;
   const n = dv.getUint8(5), m = dv.getUint16(6, true), end = dv.getUint32(8, true);
   let h = 12, d = 12 + n * 12;
+  const pack = {};                                         // every second of pack voltage and current, for the energy count
   for (let j = 0; j < n; j++, h += 12) {
     const idx = dv.getUint8(h), base = dv.getFloat32(h + 4, true), step = dv.getFloat32(h + 8, true);
     const s = sigs[idx], p = s && plots[s[0]];
     if (!p) { d += m * 4; continue; }
+    const secs = s[0] === 'HV_V' || s[0] === 'HV_A' ? pack[s[0]] = new Array(m) : null;
+    if (secs) for (let k = 0; k < m; k++) {
+      const q0 = dv.getInt16(d + 4 * k, true), q1 = dv.getInt16(d + 4 * k + 2, true);
+      if (q0 !== -32768) secs[k] = base + ((q0 + q1) / 2 + 32767) * step;      // middle of that second's lowest and highest
+    }
     const firstLive = p.pts.length ? p.pts[0][0] : Infinity, add = [];
     for (let k = 0; k < m; k++, d += 4) {
       const q0 = dv.getInt16(d, true), q1 = dv.getInt16(d + 2, true);
       if (q0 === -32768) continue;
       const t = devOff + (end - (m - 1) + k) * 1000;     // start of that second, in browser time
       const lo = base + (q0 + 32767) * step, hi = base + (q1 + 32767) * step;
-      if (t + 750 >= firstLive) break;                   // live data takes over from here
+      if (t + 750 >= firstLive) { d += (m - k) * 4; break; }   // live data takes over from here; on to the next signal
       add.push([t + 250, lo]);
       if (hi !== lo) add.push([t + 750, hi]);            // min then max: spikes inside a second still show
     }
     if (add.length) { p.pts = add.concat(p.pts); p.updated = Math.max(p.updated, add[add.length - 1][0]); }
   }
+  if (pack.HV_V && pack.HV_A) energyFill(devOff + (end - (m - 1)) * 1000, pack.HV_V, pack.HV_A);
 }
 
 let histQueue = [], histTimer = null;
@@ -1038,7 +1126,7 @@ let demoSoc = 52;
 function startDemo() {
   if (demoTimer) return;
   if (device && device.gatt && device.gatt.connected) return;
-  sigs = DEMO_SIGS; last = {}; ext = null;
+  sigs = DEMO_SIGS; last = {}; ext = null; en = enPrev = enPend = null; devOff = performance.now();
   for (const k in plots) plots[k].pts = [];
   chip('c-link', 'example data (not the car)', 'demo'); chip('c-bus', 'bus awake', 'demo'); chip('c-file', 'example');
   $('fw-run').textContent = 'example'; $('fw-other').textContent = '–'; $('fw-file').textContent = '–';
@@ -1060,7 +1148,7 @@ function stopDemo() {
   clearInterval(demoTimer); demoTimer = null; last = {};
   for (const k in plots) plots[k].pts = [];
   // nothing made up may stay on screen, least of all the example's start-up result
-  RD = null; ext = null; busAwake = false; updateStatus(performance.now());
+  RD = null; ext = null; en = enPrev = enPend = null; devOff = null; busAwake = false; updateStatus(performance.now());
   chip('c-bus', 'bus ?');
   if ($('c-file').textContent === 'example') chip('c-file', 'no run file');
   if (lastScanT === 1) {                                    // 1 = the example's codes; leave a real reading alone
