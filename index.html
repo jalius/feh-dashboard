@@ -973,10 +973,10 @@ document.addEventListener('pointercancel', endDrag);
 
 /* One attempt at a time: a drop during an attempt also makes the attempt fail, and each used to start a retry of its own, so a
  * failing link doubled its retries every time. `attempt` retires an attempt that Connect has replaced. */
-let retry = null, opening = false, attempt = 0, leaving = false, linkText = '';
+let retry = null, opening = false, attempt = 0, linkText = '';
 function retryIn(ms) { clearTimeout(retry); retry = setTimeout(() => { retry = null; reconnect(); }, ms); }
 function onDrop(ev) {
-  if (ev.target !== device || leaving) return;
+  if (ev.target !== device) return;
   chip('c-link', 'disconnected', 'off'); chip('c-bus', 'bus ?'); linkText = '';
   if (!opening && !retry) retryIn(1000);
 }
@@ -993,8 +993,8 @@ async function connect() {
     if (!navigator.bluetooth) throw new Error('no Web Bluetooth in this browser');
     const d = await navigator.bluetooth.requestDevice({ filters: [{ services: [SVC] }] });
     stopDemo();
-    if (d === device && linked()) return;
-    const old = device; device = d; leaving = false;
+    if (d === device && linked() && !opening && performance.now() - frameAt < 5000) return;      // already working; if it's stuck, start over
+    const old = device; device = d;
     if (old && old !== d && old.gatt.connected) old.gatt.disconnect();
     device.addEventListener('gattserverdisconnected', onDrop);      // the same function: added once, however often Connect is pressed
     clearTimeout(retry); retry = null; opening = false;
@@ -1007,7 +1007,7 @@ async function connect() {
 }
 
 async function reconnect() {
-  if (!device || opening || leaving) return;
+  if (!device || opening) return;
   const my = ++attempt; opening = true; gattQ = Promise.resolve();
   try {
     chip('c-link', 'connecting…');
@@ -1238,7 +1238,6 @@ for (const b of document.querySelectorAll('#tabs button')) b.onclick = () => {
 };
 $('other').onclick = async () => {
   if (!ctrl || !confirm(`Reboot the WiCAN into ${$('fw-other').textContent}? Logging stops until feh-fw is booted again.`)) return;
-  leaving = true; clearTimeout(retry);                      // it won't come back as this firmware: don't chase it (Connect starts over)
   await gatt(() => ctrl.writeValue(new Uint8Array([1]))).catch(() => {});       // it restarts before it can answer
   chip('c-link', 'rebooting to the other firmware', 'off');
 };

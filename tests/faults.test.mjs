@@ -45,10 +45,10 @@ await run(({ open, check }) => {
     const e = await p.ev(`(async () => { __car.dtc = { t: 0, scanning: false }; try { await readDtc(); return 'ok'; } catch (e) { return String(e); } })()`);
     check('codes: a car that is asleep (no list yet) is no error', e === 'ok', e); await p.close();
   },
-  async () => {                              // reboot into the other firmware
-    const p = await open(); await p.ev(`window.confirm = () => true; ctrl = { writeValue: async () => { __car.away = true; __drop(); } }; document.getElementById('other').disabled = false; 0`);
-    await clickT(p, 'other'); await sleep(3000);
-    check('other firmware: says so, and stops reconnecting', /rebooting/.test(await txt(p, 'c-link')), await txt(p, 'c-link')); await p.close();
+  async () => {                              // stuck halfway: link up, but the logger never answers
+    const p = await open(); await p.car({ hang: true }); await p.ev('__drop(); 0'); await sleep(2500); await p.car({ hang: false });
+    await clickT(p, 'connect'); await sleep(2500);
+    check('stuck connection: Connect starts over', /^connected · /.test(await txt(p, 'c-link')) && !(await p.see()).t['Pack voltage'].gray, await txt(p, 'c-link')); await p.close();
   },
   async () => {                              // long session: signals without a visible plot must not grow for ever
     const p = await open(); const r = await p.ev(`(async () => { const n = performance.now(); for (const k of ['RPM', 'HV_V']) plots[k].pts = Array.from({ length: 20000 }, (_, i) => [n - 3600e3 + i * 180, i % 9]);
