@@ -490,6 +490,14 @@ function buildRuns(files, clock) {
                v0: a.V, a0: a.A, v1, v1est: !!(c.start && c.start.vrestEst), a1: c.start ? null : b.A, dV: d(a.V, v1), was: a,
                hidden: r.epoch == null ? 0 : windows.filter(w => w.from < r.start_ && w.to > p.end_).reduce((s, w) => s + w.n, 0) };
   });
+  /* Parked = since the engine last ran. Turning the key on to look at the pack, or to run the jump starter, is not a stop of its own. */
+  all.forEach((r, i) => {
+    r.park = null; if (!r.prev) return;
+    let j = i - 1; while (j > 0 && all[j].outcome === 'no engine' && all[j].prev) j--;
+    const p = all[j], was = p.c.last, b = r.c.first.SOC;
+    r.park = { gap: p.outcome === 'no engine' || r.epoch == null || p.epoch == null ? r.prev.gap : r.start_ - p.end_, was, dSOC: was.SOC == null || b == null ? null : b - was.SOC, checks: p.outcome === 'no engine' ? 0 : i - 1 - j };
+    if (!r.park.checks) Object.assign(r.park, { gap: r.prev.gap, was: r.prev.was, dSOC: r.prev.dSOC });
+  });
   return all;
 }
 </script>
@@ -598,6 +606,8 @@ function refresh() {
   for (const r of RUNS) r.key = r.files[0].name + '#' + r.idx;
   ITEMS = [...RUNS, ...FILES.filter(f => !used.has(f.name) && f.t1 != null).map(f => ({ key: f.name, only12: true, files: [f], tz: f.tz, start_: f.unix ? f.unix + f.shift + f.t0 : null }))]
     .sort((a, b) => (a.start_ == null) - (b.start_ == null) || (a.start_ == null ? (a.key < b.key ? -1 : 1) : a.start_ - b.start_));
+  // a run picked while loading can turn out to go on from an earlier file, and then goes by that file's name
+  if (sel && !ITEMS.some(x => x.key === sel)) { const f = sel.replace(/#\d+$/, ''), r = ITEMS.find(x => x.files.some(y => y.name === f)); if (r) sel = r.key; }
   drawList();
   if (sel && !loading) select(sel, true);
 }
@@ -606,7 +616,7 @@ function refresh() {
 const OUT = { started: '', failed: 'start failed', 'no engine': 'engine never started', joined: 'already running', 'not seen': 'engine start not seen' };
 function shown() {
   const f = $('filter').value;
-  return ITEMS.filter(r => f === 'all' || (!r.only12 && (f === 'pack' || (f === 'failed' ? r.outcome === 'failed' : r.prev && r.prev.gap >= 21600))));
+  return ITEMS.filter(r => f === 'all' || (!r.only12 && (f === 'pack' || (f === 'failed' ? r.outcome === 'failed' : r.park && r.park.gap >= 21600))));
 }
 function drawList() {
   const L = shown(); let day = null, h = [];
@@ -620,7 +630,7 @@ function drawList() {
     const time = r.start_ == null ? '–' : tHM(r.start_, r.tz), f = r.files[0];
     if (r.only12) h.push(`<button class="run" data-k="${esc(r.key)}"><span>${time}</span><span class="mute">12 V only</span><span class="n mute">${dur(f.t1 - f.t0)}</span></button>`);
     else {
-      const c = r.c, o = OUT[r.outcome], sub = [r.prev && r.prev.gap >= 3600 ? `parked ${dur(r.prev.gap)}` : '', `${sg(c.net, 0)} Wh`].filter(Boolean).join(', ');
+      const c = r.c, o = OUT[r.outcome], sub = [r.park && r.park.gap >= 3600 ? `parked ${dur(r.park.gap)}` : '', `${sg(c.net, 0)} Wh`].filter(Boolean).join(', ');
       h.push(`<button class="run" data-k="${esc(r.key)}"><span>${time}</span><span>SOC ${fx(c.first.SOC, 0)} → ${fx(c.last.SOC, 0)}%</span><span class="n">${dur(c.dur)}</span><span class="sub">${sub}${o ? `, <span class="${r.outcome === 'failed' ? 'bad' : ''}">${o}</span>` : ''}</span></button>`);
     }
   }
@@ -691,7 +701,7 @@ function cardPark(r) {
   if (p.under > CFG.clock_warn_s) notes.push(['warn', `The logger's clock was wrong around then: the parked time could be up to ${dur(p.under)} longer.`]);
   if (p.hidden && p.gap > 600) notes.push(['warn', `${p.hidden} undated file${p.hidden > 1 ? 's' : ''} with battery data could belong in this gap, so the car may have been driven in between.`]);
   if (loading) notes.push(['warn', 'Still reading files, so the previous run may change.']);
-  return `<div class="card"><h2>Since the last stop</h2><table class="kv">${kv('Parked', dur(p.gap), 'lead')}</table>
+  return `<div class="card"><h2>Since the last stop</h2><table class="kv">${kv(r.park.checks ? 'Since the last key-on' : 'Parked', dur(p.gap), 'lead')}${r.park.checks ? kv('Parked, since the engine ran', dur(r.park.gap)) : ''}</table>
     <table class="kv"><thead><tr><th></th><th>Last stop</th><th>Key-on</th><th>Change</th></tr></thead><tbody>
     ${row('SOC', fu(w.SOC, 1, '%'), fu(b.SOC, 1, '%'), sg(p.dSOC), '')}${row('Weakest module', fu(w.MIN, 0, '%'), fu(b.MIN, 0, '%'), sg(p.dMIN, 0), '')}
     ${row('Average', fu(w.AVG, 0, '%'), fu(b.AVG, 0, '%'), sg(p.dAVG, 0), '')}${row('Strongest module', fu(w.MAX, 0, '%'), fu(b.MAX, 0, '%'), sg(p.dMAX, 0), '')}
@@ -877,7 +887,7 @@ function cursor(t, r) {
 /* ---- every engine start, compared ---- */
 const never = r => r.c.start.tile?.shut != null;            // the tile said stop: no time to plot, but it must not vanish
 const COLS = [
-  ['Parked', 'h', 1, r => r.prev ? r.prev.gap / 3600 : null], ['SOC at last stop', '%', 1, r => r.prev?.was.SOC], ['SOC at key-on', '%', 1, r => r.c.start.soc0, 1], ['SOC change while parked', '', 1, r => r.prev?.dSOC],
+  ['Parked', 'h', 1, r => r.park ? r.park.gap / 3600 : null], ['SOC at last stop', '%', 1, r => r.park?.was.SOC], ['SOC at key-on', '%', 1, r => r.c.start.soc0, 1], ['SOC change while parked', '', 1, r => r.park?.dSOC],
   ['Weakest module', '%', 0, r => r.c.first.MIN], ['Strongest module', '%', 0, r => r.c.first.MAX],
   ['SOC 10 s after', '%', 1, r => r.c.start.soc10], ['SOC 60 s after', '%', 1, r => r.c.start.soc60],
   ['Voltage before load', 'V', 0, r => r.c.start.vrest, 1], ['Lowest in the crank', 'V', 0, r => r.c.start.vmin, 1], ['Sag, fitted', 'V/A', 2, r => r.c.start.R, 1], ['Sag at lowest', 'V/A', 2, r => r.c.start.Rmin],
@@ -889,7 +899,7 @@ let sort = [-1, -1], minPark = 6, split = '';
 const rough = r => r.c.start.est || r.c.start.missed || r.c.start.vrestEst;
 // the split is typed as the car's local time, so it is compared with each run's own local time
 const splitAt = () => split ? Date.parse(split + 'Z') / 1000 : null, after = r => r.start_ + r.tz >= splitAt();
-function startRows() { return RUNS.filter(r => r.c.start && (minPark === 0 || (r.prev && r.prev.gap >= minPark * 3600))); }
+function startRows() { return RUNS.filter(r => r.c.start && (minPark === 0 || (r.park && r.park.gap >= minPark * 3600))); }
 function drawStarts() {
   const R = startRows(), D = R.filter(r => r.start_ != null), box = $('starts');
   const opt = [[0, 'any time'], [1, '1 hour or more'], [6, '6 hours or more'], [12, '12 hours or more'], [24, '24 hours or more']].map(o => `<option value="${o[0]}" ${o[0] === minPark ? 'selected' : ''}>${o[1]}</option>`).join('');
@@ -922,16 +932,17 @@ function trend([name, unit, dp, get, , nvr], D) {
     if (p.nv || p.r.c.start.failed) { g.strokeStyle = red; g.beginPath(); g.moveTo(p.x - 4, p.y - 4); g.lineTo(p.x + 4, p.y + 4); g.moveTo(p.x + 4, p.y - 4); g.lineTo(p.x - 4, p.y + 4); g.stroke(); }
     else { g.beginPath(); g.arc(p.x, p.y, 4, 0, 7); g.fillStyle = rough(p.r) ? card : col; g.strokeStyle = col; g.lineWidth = 1.5; g.fill(); g.stroke(); } }
   const near = e => { const q = cv.getBoundingClientRect(); let best = null, d = 400; for (const p of [...P, ...N]) { const z = (p.x - e.clientX + q.left) ** 2 + (p.y - e.clientY + q.top) ** 2; if (z < d) { d = z; best = p; } } return best; };
-  cv.onpointermove = e => { const p = near(e), T = $('tip'); if (!p) { T.style.display = 'none'; return; } T.textContent = `${p.nv ? 'never: shut down' : `${fx(p.v, dp)} ${unit}`}\n${tShort(p.r.start_, p.r.tz)}${p.r.prev ? `\nparked ${dur(p.r.prev.gap)}` : ''}${p.r.c.start.failed ? '\nstart failed' : ''}`; T.style.display = 'block'; T.style.left = Math.min(innerWidth - T.offsetWidth - 8, e.clientX + 12) + 'px'; T.style.top = Math.max(4, e.clientY - T.offsetHeight - 8) + 'px'; };
+  cv.onpointermove = e => { const p = near(e), T = $('tip'); if (!p) { T.style.display = 'none'; return; } T.textContent = `${p.nv ? 'never: shut down' : `${fx(p.v, dp)} ${unit}`}\n${tShort(p.r.start_, p.r.tz)}${p.r.park ? `\nparked ${dur(p.r.park.gap)}` : ''}${p.r.c.start.failed ? '\nstart failed' : ''}`; T.style.display = 'block'; T.style.left = Math.min(innerWidth - T.offsetWidth - 8, e.clientX + 12) + 'px'; T.style.top = Math.max(4, e.clientY - T.offsetHeight - 8) + 'px'; };
   cv.onpointerleave = () => { $('tip').style.display = 'none'; }; cv.onclick = e => { const p = near(e); if (p) openRun(p.r); };
 }
+const openRow = key => { const r = RUNS.find(x => x.key === key); if (r) openRun(r); };   // by name: numbers shift while files are still coming in
 function openRun(r) { $('tip').style.display = 'none'; $('filter').value = 'pack'; showTab('runs'); drawList(); view = null; select(r.key); }
 function table(R) {
   const val = sort[0] < 0 ? r => r.start_ ?? 0 : COLS[sort[0]][3], S = [...R].sort((x, y) => { const a = val(x), b = val(y); return (a == null) - (b == null) || (a - b) * sort[1]; });
   const ar = i => sort[0] === i ? (sort[1] > 0 ? ' ▲' : ' ▼') : '', th = (n, i) => `<th aria-sort="${sort[0] === i ? (sort[1] > 0 ? 'ascending' : 'descending') : 'none'}"><button data-s="${i}">${n}${ar(i)}</button></th>`;
-  $('tbl').innerHTML = `<thead><tr>${th('Key-on', -1)}<th>Result</th>${COLS.map((c, i) => th(c[0] + (c[1] ? `<br>${c[1]}` : ''), i)).join('')}</tr></thead><tbody>${S.map(r => `<tr data-id="${r.id}" tabindex="0"><td>${r.start_ == null ? 'undated' : tShort(r.start_, r.tz)}</td><td class="${r.c.start.failed ? 'bad' : ''}">${r.c.start.failed ? '✕ failed' : rough(r) ? '○ started' : '● started'}</td>${COLS.map(c => { const v = c[3](r); return `<td>${v == null && c[5]?.(r) ? '<span class="bad">never</span>' : fx(v, c[2])}</td>`; }).join('')}</tr>`).join('')}</tbody>`;
-  $('tbl').onclick = e => { const s = e.target.closest('[data-s]'), t = e.target.closest('tr[data-id]'); if (s) { const i = +s.dataset.s; sort = [i, sort[0] === i ? -sort[1] : -1]; table(R); } else if (t) openRun(RUNS[t.dataset.id]); };
-  $('tbl').onkeydown = e => { const t = e.target.closest('tr[data-id]'); if (t && e.key === 'Enter') openRun(RUNS[t.dataset.id]); };
+  $('tbl').innerHTML = `<thead><tr>${th('Key-on', -1)}<th>Result</th>${COLS.map((c, i) => th(c[0] + (c[1] ? `<br>${c[1]}` : ''), i)).join('')}</tr></thead><tbody>${S.map(r => `<tr data-id="${esc(r.key)}" tabindex="0"><td>${r.start_ == null ? 'undated' : tShort(r.start_, r.tz)}</td><td class="${r.c.start.failed ? 'bad' : ''}">${r.c.start.failed ? '✕ failed' : rough(r) ? '○ started' : '● started'}</td>${COLS.map(c => { const v = c[3](r); return `<td>${v == null && c[5]?.(r) ? '<span class="bad">never</span>' : fx(v, c[2])}</td>`; }).join('')}</tr>`).join('')}</tbody>`;
+  $('tbl').onclick = e => { const s = e.target.closest('[data-s]'), t = e.target.closest('tr[data-id]'); if (s) { const i = +s.dataset.s; sort = [i, sort[0] === i ? -sort[1] : -1]; table(R); } else if (t) openRow(t.dataset.id); };
+  $('tbl').onkeydown = e => { const t = e.target.closest('tr[data-id]'); if (t && e.key === 'Enter') openRow(t.dataset.id); };
 }
 /* ---- hard pulls, compared over runs: does the module spread come back with time since the last recharge from low? ---- */
 const pullHours = (r, q) => (r.epoch + q[0] - RUNS[r.low.id].start_) / 3600;         // from that run's key-on to this pull

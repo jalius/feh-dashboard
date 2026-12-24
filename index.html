@@ -331,7 +331,6 @@ function draw(p, now) {
   cv.width = w * dpr; cv.height = h * dpr;
   const g = cv.getContext('2d'); g.scale(dpr, dpr);
   const t0 = now - span;
-  while (p.pts.length && p.pts[0][0] < now - MAX_KEEP_MS) p.pts.shift();
   p.marks = p.marks.filter(m => m >= t0);
   let i0 = 0; while (i0 < p.pts.length && p.pts[i0][0] < t0) i0++;
   const vis = p.pts.slice(Math.max(0, i0 - 1));
@@ -411,6 +410,7 @@ const DTC_TEXT = {   // from this car's FORScan reports; others show as unknown
 const MOD_NAME = { OBD2: 'OBD-II (emissions)', PCM: 'Powertrain', TCM: 'Transmission', BCM: 'Battery (BECM)',
   ABS: 'ABS', '4X4M': '4x4', RCM: 'Restraints', PSCM: 'Power steering', IC: 'Instrument cluster', OCS: 'Occupant class.' };
 
+const esc = x => String(x).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 function statusTags(proto, st) {
   const t = [];
   const now = proto === 'KWP' ? st & 0x40 : st & 0x01;
@@ -426,18 +426,18 @@ function statusTags(proto, st) {
 function renderDtc(d) {
   const rows = [];
   let count = 0;
-  for (const [name, id, proto, err, codes] of d.mods) {
-    const mod = `${MOD_NAME[name] || name} <span class="mute">${id} · ${proto}</span>`;
-    if (err) { rows.push(`<tr><td>${mod}</td><td colspan="3" class="mute">${err}</td></tr>`); continue; }
+  for (const [name, id, proto, err, codes] of d.mods || []) {
+    const mod = `${esc(MOD_NAME[name] || name)} <span class="mute">${esc(id)} · ${esc(proto)}</span>`;
+    if (err) { rows.push(`<tr><td>${mod}</td><td colspan="3" class="mute">${esc(err)}</td></tr>`); continue; }
     if (!codes.length) { rows.push(`<tr><td>${mod}</td><td colspan="3" class="mute">no codes</td></tr>`); continue; }
     for (const [code, ftb, st] of codes) {
       count++;
       const full = ftb >= 0 ? `${code}-${ftb.toString(16).toUpperCase().padStart(2, '0')}` : code;
-      rows.push(`<tr><td>${mod}</td><td class="code">${full}</td><td>${DTC_TEXT[code] || '<span class="mute">unknown — look up in FORScan</span>'}</td>`
+      rows.push(`<tr><td>${mod}</td><td class="code">${esc(full)}</td><td>${DTC_TEXT[code] || '<span class="mute">unknown — look up in FORScan</span>'}</td>`
               + `<td>${statusTags(proto, st)}</td></tr>`);
     }
   }
-  $('dtc-body').innerHTML = rows.join('') || '<tr><td colspan="4" class="mute">no modules answered</td></tr>';
+  $('dtc-body').innerHTML = rows.join('') || `<tr><td colspan="4" class="mute">${d.t ? 'no modules answered' : 'not read yet'}</td></tr>`;
   $('dtc-count').textContent = count ? `(${count})` : '';
   if (d.t && d.t !== lastScanT) { lastScanT = d.t; lastScanSeen = new Date(); }
   $('dtc-when').textContent = d.scanning ? 'reading…'
@@ -447,7 +447,8 @@ let lastScanT = 0, lastScanSeen = null;
 
 /* Read a JSON characteristic in chunks: iOS truncates reads at 512 bytes. Write a u16 offset,
  * read up to 480 bytes, repeat. Firmware before chunking rejects the write: read it whole. */
-async function readJson(ch) {
+const readJson = ch => gatt(() => readChunks(ch));           // as one operation: two reads at once would mix their chunks
+async function readChunks(ch) {
   const parts = [];
   try {
     for (let off = 0; off < 16384;) {
@@ -477,13 +478,14 @@ async function readDtc() {
 async function refreshDtc() {
   if (!ctrl || !dtcChar) return;
   const before = (await readDtc() || {}).t;
-  await ctrl.writeValue(new Uint8Array([3]));
+  await gatt(() => ctrl.writeValue(new Uint8Array([3])));
   $('dtc-when').textContent = 'reading…';
   for (let i = 0; i < 40; i++) {
     await new Promise(r => setTimeout(r, 1000));
     const d = await readDtc();
     if (d && !d.scanning && d.t !== before) return;
   }
+  $('dtc-when').textContent = 'no answer from the car: is the key on?';
 }
 let device = null, sigs = [], last = {};
 
@@ -507,14 +509,14 @@ function showWake(w, crash) {
       ['12 V at wake', `${w.v.toFixed(2)} V`]);
   }
   $('wake-body').innerHTML = rows.map(([k, v]) =>
-    `<tr><td style="width:160px">${k}</td><td class="code" style="white-space:pre-wrap">${v}</td></tr>`).join('');
+    `<tr><td style="width:160px">${k}</td><td class="code" style="white-space:pre-wrap">${esc(v)}</td></tr>`).join('');
 }
 
 function chip(id, text, state) { $(id).textContent = text; $(id).className = 'chip' + (state ? ' ' + state : ''); }
 
 /* ---- layout: each signal is 'show', 'min' (value chip) or 'hide'; remembered per browser ---- */
 let layout = {};
-try { layout = JSON.parse(localStorage.getItem('feh.layout') || '{}'); } catch (e) { layout = {}; }
+try { layout = JSON.parse(localStorage.getItem('feh.layout')) || {}; } catch (e) { layout = {}; }
 const chips = {};
 function saveLayout() { try { localStorage.setItem('feh.layout', JSON.stringify(layout)); } catch (e) {} }
 const OFF = ['RPM', 'VSS'];             // still read and used, but no chart unless switched on under Signals
@@ -580,6 +582,7 @@ function ensurePlots() {
   applyLayout();
 }
 
+let frameAt = 0;                           // when the last frame came
 function onData(ev) {
   const dv = ev.target.value, now = performance.now();
   if (dv.getUint8(0) !== 1) return;
@@ -597,8 +600,8 @@ function onData(ev) {
     if (!prev || prev.v !== v || now - prev.t > 1000) { p.pts.push([now, v]); p.updated = now; last[s[0]] = {v, t: now}; }
     else p.updated = now;
   }
-  const V = last.HV_V, A = last.HV_A;
-  if (V && A && first === 0) { plots.HV_KW.pts.push([now, V.v * A.v / 1000]); plots.HV_KW.updated = now; }
+  frameAt = now;
+  if (got.HV_V != null && got.HV_A != null) { plots.HV_KW.pts.push([now, got.HV_V * got.HV_A / 1000]); plots.HV_KW.updated = now; }
   busAwake = !!(flags & 1);
   if (first === 0) energyLive(now, got.HV_V, got.HV_A);
   readyStep(now);
@@ -611,11 +614,12 @@ let busAwake = false, statusAt = 0;
 /* ---- start-up readiness: is the pack fit to drive off yet? The rules are in readiness.js, shared with analysis.html ---- */
 const READY = typeof makeReadiness === 'function' ? makeReadiness() : null, RT = READY ? READY.RT : {};   // null: the file didn't load; all but the start-up check still works
 let RD = null;                             // its state for this key cycle; set to null here to start over
-const latest = n => (last[n] ? last[n].v : null);
+const latest = n => (last[n] && performance.now() - last[n].t < 10000 ? last[n].v : null);      // an engine speed from before key-off is no crank
 function readyStep(now) {
   if (!READY) return;
+  if (RD && RD.crankAt == null && now - RD.lastAt > 3000) RD = null;    // away before a crank was seen: it may have happened since, so ask the history
   if (!RD) READY.clear();
-  READY.step(now, latest, busAwake); RD = READY.state();
+  READY.step(now, latest, busAwake && !!last.HV_V && now - last.HV_V.t < 2000); RD = READY.state();
 }
 function readyFromHistory() {              // all history is in: rebuild a crank we connected too late to see
   if (!RD) return;
@@ -625,7 +629,7 @@ function readyFromHistory() {              // all history is in: rebuild a crank
 function readyTile(now) {                                   // [value, sub, class] or null
   const r = RD;
   if (!READY) return ['not checked', 'start-up rules didn’t load: reload with signal', 'warn'];
-  if (!r) return null;
+  if (!r) return sigs.length ? ['no battery data', 'key off, or the car isn’t answering', ''] : null;      // keeps its place: the layout must not jump
   const val = n => (last[n] && now - last[n].t < 5000 ? last[n].v : null);
   if (r.shut) return ['stop', 'hybrid shut down: restart and let it charge', 'bad'];
   if (r.crankAt == null) {
@@ -803,11 +807,11 @@ function updateStatus(now) {
   // this drive's worst: max ΔV below ΔV, lowest SOC below SOC, then the lowest voltage next to the sag at the crank
   const ex = extremes();
   const clock = t => new Date(Date.now() - (now - t)).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).replace(/\s?[AP]M$/i, '');
-  if (ex) {
-    const since = 'since ' + clock(ex.from);
-    if (has('DEL_MOD_V')) tile('Max ΔV', ex.dv < 0 ? null : `${ex.dv.toFixed(2)} V`, since, ex.dv > 1.5 ? 'bad' : ex.dv > 0.5 ? 'warn' : 'ok');
-    if (has('SOC')) tile('Lowest SOC', isFinite(ex.soc) ? `${ex.soc.toFixed(1)} %` : null, since, ex.soc < 10 ? 'bad' : ex.soc < 20 ? 'warn' : '');
-    tile('Min pack V', `${ex.v.toFixed(1)} V`, since);
+  if (has('HV_V')) {                                       // always there, empty until the first reading: the layout must not jump
+    const since = ex ? 'since ' + clock(ex.from) : '';
+    if (has('DEL_MOD_V')) tile('Max ΔV', !ex || ex.dv < 0 ? null : `${ex.dv.toFixed(2)} V`, since, !ex ? '' : ex.dv > 1.5 ? 'bad' : ex.dv > 0.5 ? 'warn' : 'ok');
+    if (has('SOC')) tile('Lowest SOC', ex && isFinite(ex.soc) ? `${ex.soc.toFixed(1)} %` : null, since, !ex ? '' : ex.soc < 10 ? 'bad' : ex.soc < 20 ? 'warn' : '');
+    tile('Min pack V', ex && `${ex.v.toFixed(1)} V`, since);
   }
   const e = energyNow();
   if (has('HV_V') && has('HV_A')) tile('Energy', e ? `${e.net >= 0.5 ? '+' : ''}${e.net.toFixed(0).replace(/^-0$/, '0')} Wh` : null, !e ? '' :
@@ -819,7 +823,7 @@ function updateStatus(now) {
     tile('Discharge limit', w == null ? null : `${(w / 1000).toFixed(1)} kW`); }
   if (has('MAX_CHRG')) { const w = get('MAX_CHRG');
     tile('Charge limit', w == null ? null : `${(w / 1000).toFixed(1)} kW`, null, w === 0 ? 'warn' : ''); }
-  if (ex) {
+  if (has('HV_V')) {
     const sag = RD && RD.level != null && RD.R > 0 ? RD.R : null;      // blank when the crank wasn't seen; amber where the start-up check flags it
     tile('Crank sag', sag == null ? null : `${sag.toFixed(2)} V/A`, sag == null ? '' : 'at ' + clock(RD.crankAt), sag > RT.crank_r ? 'warn' : '');
   }
@@ -967,31 +971,56 @@ const endDrag = () => {
 document.addEventListener('pointerup', endDrag);
 document.addEventListener('pointercancel', endDrag);
 
+/* One attempt at a time: a drop during an attempt also makes the attempt fail, and each used to start a retry of its own, so a
+ * failing link doubled its retries every time. `attempt` retires an attempt that Connect has replaced. */
+let retry = null, opening = false, attempt = 0, leaving = false, linkText = '';
+function retryIn(ms) { clearTimeout(retry); retry = setTimeout(() => { retry = null; reconnect(); }, ms); }
+function onDrop(ev) {
+  if (ev.target !== device || leaving) return;
+  chip('c-link', 'disconnected', 'off'); chip('c-bus', 'bus ?'); linkText = '';
+  if (!opening && !retry) retryIn(1000);
+}
+/* Bluetooth allows one operation at a time and refuses the next, so they queue here. A stuck one gives up its place after 20 s. */
+let gattQ = Promise.resolve();
+function gatt(f) {
+  const p = gattQ.then(() => Promise.race([f(), new Promise((_, no) => setTimeout(no, 20000, new Error('no answer from the logger')))]));
+  gattQ = p.catch(() => {});
+  return p;
+}
+
 async function connect() {
   try {
     if (!navigator.bluetooth) throw new Error('no Web Bluetooth in this browser');
-    device = await navigator.bluetooth.requestDevice({ filters: [{ services: [SVC] }] });
+    const d = await navigator.bluetooth.requestDevice({ filters: [{ services: [SVC] }] });
     stopDemo();
-    device.addEventListener('gattserverdisconnected', () => { chip('c-link', 'disconnected', 'off'); setTimeout(reconnect, 1000); });
+    if (d === device && linked()) return;
+    const old = device; device = d; leaving = false;
+    if (old && old !== d && old.gatt.connected) old.gatt.disconnect();
+    device.addEventListener('gattserverdisconnected', onDrop);      // the same function: added once, however often Connect is pressed
+    clearTimeout(retry); retry = null; opening = false;
     await reconnect();
   } catch (e) {
+    if (linked()) return;                                     // chooser closed while connected: nothing changed
     chip('c-link', e.message.slice(0, 40), 'off');
     if (!demoTimer) $('nodev').style.display = 'block';      // nothing found or chooser closed: offer example data
   }
 }
 
 async function reconnect() {
-  if (!device) return;
+  if (!device || opening || leaving) return;
+  const my = ++attempt; opening = true; gattQ = Promise.resolve();
   try {
     chip('c-link', 'connecting…');
     const server = await device.gatt.connect();
+    if (my !== attempt) return;
     const svc = await server.getPrimaryService(SVC);
     const meta = await readJson(await svc.getCharacteristic(META));
+    if (my !== attempt) return;
     sigs = meta.sigs;
     chip('c-file', meta.file || 'no run file');
     const t = new DataView(new ArrayBuffer(10)); t.setBigInt64(0, BigInt(Date.now()), true);
     t.setInt16(8, new Date().getTimezoneOffset(), true);              // local time for file names
-    await (await svc.getCharacteristic(TIME)).writeValue(t);          // keep the WiCAN clock right
+    const time = await svc.getCharacteristic(TIME); await gatt(() => time.writeValue(t));          // keep the WiCAN clock right
     try { ctrl = await svc.getCharacteristic(CTRL); } catch (e) { ctrl = null; }
     $('fw-run').textContent = 'feh-fw ' + meta.fw;
     $('fw-other').textContent = meta.other || 'empty';
@@ -1000,17 +1029,21 @@ async function reconnect() {
     $('other').disabled = !(ctrl && meta.other);
     const data = await svc.getCharacteristic(DATA);
     devOff = null; hist = null;
+    ensurePlots();                                            // first: a reading can arrive before startNotifications returns
     data.addEventListener('characteristicvaluechanged', onData);
-    await data.startNotifications();
-    ensurePlots();
+    await gatt(() => data.startNotifications());
+    frameAt = performance.now();
     loadHistory(svc).catch(e => { console.warn('history', e); histChip(''); });
     try { dtcChar = await svc.getCharacteristic(DTCC); } catch (e) { dtcChar = null; }
     readDtc().catch(() => {});
-    chip('c-link', `connected · fw ${meta.fw}`, 'on');
+    chip('c-link', linkText = `connected · fw ${meta.fw}`, 'on');
   } catch (e) {
+    if (my !== attempt) return;
     console.error('connect failed', e);
     chip('c-link', `retrying: ${(e && (e.name + ' ' + e.message)) || e}`.slice(0, 90), 'off');
-    setTimeout(reconnect, 3000);
+    retryIn(3000);
+  } finally {
+    if (my === attempt) { opening = false; if (linkText && !linked()) retryIn(1000); }
   }
 }
 
@@ -1075,7 +1108,7 @@ function histDecode(buf) {
 }
 
 let histQueue = [], histTimer = null;
-function histSend(ch, bytes) { return ch.writeValue(bytes).catch(() => {}); }
+function histSend(ch, bytes) { return gatt(() => ch.writeValue(bytes)).catch(() => {}); }
 function histResend(from) {
   const b = new DataView(new ArrayBuffer(5)); b.setUint8(0, 2); b.setUint32(1, from, true);
   hist.asked = from; hist.at = performance.now(); histSend(hist.ch, b);
@@ -1120,7 +1153,7 @@ async function loadHistory(svc) {
   for (let i = 0; i < 40 && devOff == null; i++) await new Promise(r => setTimeout(r, 100));
   if (devOff == null) return;
   if (!ch._feh) { ch.addEventListener('characteristicvaluechanged', histOnChunk); ch._feh = true; }
-  await ch.startNotifications();
+  await gatt(() => ch.startNotifications());
   histQueue = [BATTERY, sigs.map(s => s[0]).filter(n => !BATTERY.includes(n))];
   histNext(ch);
   // stalled for 2 s (the last chunks lost, or the request itself): ask again; give up after ~30 s of no progress
@@ -1205,8 +1238,8 @@ for (const b of document.querySelectorAll('#tabs button')) b.onclick = () => {
 };
 $('other').onclick = async () => {
   if (!ctrl || !confirm(`Reboot the WiCAN into ${$('fw-other').textContent}? Logging stops until feh-fw is booted again.`)) return;
-  device.removeEventListener && (device.ongattserverdisconnected = null);
-  await ctrl.writeValue(new Uint8Array([1]));
+  leaving = true; clearTimeout(retry);                      // it won't come back as this firmware: don't chase it (Connect starts over)
+  await gatt(() => ctrl.writeValue(new Uint8Array([1]))).catch(() => {});       // it restarts before it can answer
   chip('c-link', 'rebooting to the other firmware', 'off');
 };
 if (!navigator.bluetooth) { chip('c-link', 'no Web Bluetooth in this browser', 'off'); }
@@ -1214,10 +1247,23 @@ for (const b of document.querySelectorAll('#win button')) b.onclick = () => {
   windowMs = +b.dataset.s * 1000;
   for (const x of document.querySelectorAll('#win button')) x.classList.toggle('sel', x === b);
 };
+/* Twice a second, whatever is on screen: forget old readings (hidden plots too), and notice when frames stop coming. Tiles are
+ * otherwise only updated by frames, so without this a stalled link left its last numbers standing as if they were live. */
+setInterval(() => {
+  const now = performance.now();
+  for (const k in plots) { const q = plots[k].pts; let i = 0; while (i < q.length && q[i][0] < now - MAX_KEEP_MS) i++; if (i) q.splice(0, i); }
+  if (demoTimer || !frameAt) return;
+  if (now - statusAt > 1000) { statusAt = now; updateStatus(now); }
+  if (!linkText || !linked()) return;
+  const quiet = now - frameAt > 5000, text = quiet ? 'connected, but no data' : linkText;
+  if ($('c-link').textContent !== text) { chip('c-link', text, quiet ? 'off' : 'on'); if (quiet) chip('c-bus', 'bus ?'); }
+}, 500);
+let drawnAt = 0;
 function frame() {
   const now = performance.now();
   requestAnimationFrame(frame);
-  if (scrolling()) return;
+  if (scrolling() || (now - drawnAt < 90 && cursorT == null)) return;      // readings come 10 times a second: drawing more often only heats the phone
+  drawnAt = now;
   flushTiles();
   for (const k in plots) if (modeOf(k) === 'show') draw(plots[k], now);
   updateChips(now);
