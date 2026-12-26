@@ -1,5 +1,6 @@
 /* Shared by the browser tests: serves the pages, runs headless Chrome, and puts a fake Bluetooth logger that speaks the firmware's
  * frame format in front of the real page. Needs Node 22+ and Google Chrome (or CHROME=path), nothing to install.
+ * SITE=https://... tests a published copy instead of these files; ROOT=folder another version.
  * The firmware source isn't in this repo, so where its behavior is unknown the fake can do either thing (hold / nan). */
 import http from 'node:http'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { spawn } from 'node:child_process';
@@ -20,12 +21,13 @@ function fakeLogger() {                     // runs in the page before its own s
   window.__truth = () => { const t = up(); return -320 * 20 * Math.min(t, 600) / 3600 + 320 * 60 * Math.max(0, t - 600) / 3600; };
   // like Chrome: a second Bluetooth operation while one is running is refused
   Object.assign(car, { flags: 1, busy: false, noService: false, opens: 0, dtcReads: 0, dtc: { mods: [['PCM', '7E0', 'KWP', '', [['P0A7D', -1, 0x20]]]], t: 5, scanning: false } });
-  const op = async f => { if (car.strict && car.busy) throw new DOMException('GATT operation already in progress.', 'NetworkError'); car.busy = true; try { await new Promise(r => setTimeout(r, car.strict ? 15 : 0)); return f(); } finally { car.busy = false; } };
+  const op = async f => { if (!dev.gatt.connected) throw new DOMException('GATT Server is disconnected.', 'NetworkError'); if (car.deaf) return new Promise(() => {}); if (car.strict && car.busy) throw new DOMException('GATT operation already in progress.', 'NetworkError'); car.busy = true; try { await new Promise(r => setTimeout(r, car.strict ? 15 : 0)); return f(); } finally { car.busy = false; } };
   const chr = (read, write) => { const c = new EventTarget(); let off = 0; c.value = null;
     c.writeValue = b => op(() => { if (write) write(b); else off = new DataView(b.buffer).getUint16(0, true); });
     c.readValue = () => op(() => { const a = new TextEncoder().encode(JSON.stringify(read())).slice(off, off + 480); return new DataView(a.buffer); });
     c.startNotifications = async () => c; return c; };
-  const data = chr(() => ({}), () => {});
+  const data = chr(() => ({}), () => {}); let notify = false;            // readings only come once asked for, on this connection
+  data.startNotifications = () => op(() => { notify = true; return data; });
   const hist = chr(() => ({}), b => {
     const q = new DataView(b.buffer, b.byteOffset, b.byteLength); if (q.getUint8(0) !== 1) return;
     const mask = q.getBigUint64(1, true), ids = SIGS.map((_, i) => i).filter(i => mask >> BigInt(i) & 1n), end = Math.floor(up()) - 1, m = Math.min(q.getUint16(9, true), end + 1);
@@ -38,13 +40,14 @@ function fakeLogger() {                     // runs in the page before its own s
     const all = new Uint8Array(buf.buffer);
     (async () => { for (let o = 0; o < all.length; o += 480) { const c = all.slice(o, o + 480), f = new Uint8Array(4 + c.length); new DataView(f.buffer).setUint32(0, o, true); f.set(c, 4);
       hist.value = new DataView(f.buffer); hist.dispatchEvent(new Event('characteristicvaluechanged')); if (o % 9600 === 0) await new Promise(r => setTimeout(r)); } })(); });
-  window.__drop = () => { dev.gatt.connected = false; dev.dispatchEvent(new Event('gattserverdisconnected')); };
+  window.__mute = () => { notify = false; };
+  window.__drop = () => { if (!dev.gatt.connected) return; dev.gatt.connected = false; notify = false; dev.dispatchEvent(new Event('gattserverdisconnected')); };
   const chars = { 6: { get: () => car.drive ? hist : null }, 1: chr(() => ({ sigs: SIGS, fw: 'test', file: 'run_test.csv' })), 2: data, 3: chr(() => ({}), () => {}), 4: chr(() => ({}), () => {}), 5: chr(() => { car.dtcReads++; return car.dtc; }) };
   const svc = { getCharacteristic: async u => { let c = chars[+u[7]]; if (c && c.get) c = c.get(); if (!c) throw new Error('none'); return c; } };
-  const dev = new EventTarget(); dev.gatt = { connected: false, connect: async () => { car.opens++; if (car.away) throw new Error('out of range'); dev.gatt.connected = true; if (car.noService) { setTimeout(() => { dev.gatt.connected = false; dev.dispatchEvent(new Event('gattserverdisconnected')); }); return { getPrimaryService: async () => { throw new Error('GATT Server is disconnected'); } }; } return { getPrimaryService: () => car.hang ? new Promise(() => {}) : Promise.resolve(svc) }; } };
+  const dev = new EventTarget(); dev.gatt = { connected: false, disconnect: () => window.__drop(), connect: async () => { car.opens++; if (car.away) throw new Error('out of range'); dev.gatt.connected = true; if (car.noService) { setTimeout(() => { dev.gatt.connected = false; dev.dispatchEvent(new Event('gattserverdisconnected')); }); return { getPrimaryService: async () => { throw new Error('GATT Server is disconnected'); } }; } return { getPrimaryService: () => car.hang ? new Promise(() => {}) : Promise.resolve(svc) }; } };
   Object.defineProperty(navigator, 'bluetooth', { value: { requestDevice: async () => { if (car.cancel) throw new DOMException('User cancelled the requestDevice() chooser.', 'NotFoundError'); return dev; } } });
   setInterval(() => {
-    if (!car.frames || !dev.gatt.connected) return;
+    if (!car.frames || !dev.gatt.connected || !notify) return;
     const n = car.n++;                       // whole volts, like the car's own readings
     const live = { HV_V: 320 + n % 7, HV_A: 2 + (n % 5) / 4, DEL_MOD_V: 0.25 + (n % 3) / 16, DISCHRG_LMT: 20000, MAX_CHRG: 19750, SOC: 45, HEV_VEHSTAT: 0,
                    MAX_SOC: 60, MIN_SOC: 45, AVG_SOC: 52, RPM: 0, VSS: 0, ...(car.drive ? { HV_V: 320, HV_A: amps(up()) } : {}), ...car.set };
@@ -78,11 +81,11 @@ const chrome = spawn(CHROME, ['--headless=new', '--remote-debugging-port=0', `--
     ws.onmessage = m => { const d = JSON.parse(m.data); if (d.id) wait[d.id](d); else if (d.method === 'Runtime.exceptionThrown') errors.push(d.params.exceptionDetails.exception?.description || d.params.exceptionDetails.text); };
     const cmd = (method, params = {}) => limit(new Promise(r => { wait[++id] = r; ws.send(JSON.stringify({ id, method, params })); }), 30000, `${method} ${(params.expression || '').slice(0, 90)}`);
     // the page has run its scripts (a fixed wait was too short on a busy computer)
-    const ready = async old => { for (let i = 0; i < 150; i++) { await sleep(100); if (await ev(`document.readyState === 'complete' && location.protocol === 'http:' && window.__car && window.__car.born_ !== ${JSON.stringify(old)} ? 1 : 0`).catch(() => 0)) return; } throw new Error('the page did not load'); };
+    const ready = async old => { for (let i = 0; i < 150; i++) { await sleep(100); if (await ev(`document.readyState === 'complete' && location.protocol.startsWith('http') && window.__car && window.__car.born_ !== ${JSON.stringify(old)} ? 1 : 0`).catch(() => 0)) return; } throw new Error('the page did not load'); };
     const ev = async s => { const r = await cmd('Runtime.evaluate', { expression: s, awaitPromise: true, returnByValue: true }); if (r.result.exceptionDetails) throw new Error(s + ': ' + JSON.stringify(r.result.exceptionDetails)); return r.result.result.value; };
     await cmd('Runtime.enable'); await cmd('Page.enable');
     await cmd('Page.addScriptToEvaluateOnNewDocument', { source: `(${fakeLogger})()` });
-    await cmd('Page.navigate', { url: `http://127.0.0.1:${srv.address().port}/${page}` }); await ready(0);
+    await cmd('Page.navigate', { url: `${process.env.SITE || `http://127.0.0.1:${srv.address().port}`}/${page}` }); await ready(0);
     await ev(`localStorage.clear()`);
     if (page === 'index.html') { await ev(`document.getElementById('connect').click()`); await sleep(1500); }
     const reload = async () => { const old = await ev('__car.born_'); await cmd('Page.reload'); await ready(old); await ev(`document.getElementById('connect').click()`); await sleep(2500); };

@@ -973,11 +973,11 @@ document.addEventListener('pointercancel', endDrag);
 
 /* One attempt at a time: a drop during an attempt also makes the attempt fail, and each used to start a retry of its own, so a
  * failing link doubled its retries every time. `attempt` retires an attempt that Connect has replaced. */
-let retry = null, opening = false, attempt = 0, linkText = '';
+let retry = null, triedAt = 0, opening = false, dropped = false, attempt = 0, linkText = '';
 function retryIn(ms) { clearTimeout(retry); retry = setTimeout(() => { retry = null; reconnect(); }, ms); }
 function onDrop(ev) {
   if (ev.target !== device) return;
-  chip('c-link', 'disconnected', 'off'); chip('c-bus', 'bus ?'); linkText = '';
+  chip('c-link', 'disconnected', 'off'); chip('c-bus', 'bus ?'); linkText = ''; dropped = true;
   if (!opening && !retry) retryIn(1000);
 }
 /* Bluetooth allows one operation at a time and refuses the next, so they queue here. A stuck one gives up its place after 20 s. */
@@ -1006,9 +1006,18 @@ async function connect() {
   }
 }
 
+/* Whatever went wrong, no readings for 20 s means start over: a logger that hangs halfway, or a link that stays up but went silent */
+const STUCK_MS = 20000;
+function unstick(now) {
+  if (!device || demoTimer || now - Math.max(frameAt, triedAt) < STUCK_MS) return;
+  opening = false;
+  try { device.gatt.disconnect(); } catch (e) {}
+  reconnect();
+}
 async function reconnect() {
   if (!device || opening) return;
-  const my = ++attempt; opening = true; gattQ = Promise.resolve();
+  clearTimeout(retry); retry = null; triedAt = performance.now();
+  const my = ++attempt; opening = true; dropped = false; gattQ = Promise.resolve();
   try {
     chip('c-link', 'connecting…');
     const server = await device.gatt.connect();
@@ -1043,7 +1052,8 @@ async function reconnect() {
     chip('c-link', `retrying: ${(e && (e.name + ' ' + e.message)) || e}`.slice(0, 90), 'off');
     retryIn(3000);
   } finally {
-    if (my === attempt) { opening = false; if (linkText && !linked()) retryIn(1000); }
+    // a drop notice during the attempt (a waking phone delivers them late) can mean the readings were cut off, even if the link looks up
+    if (my === attempt) { opening = false; if (linkText && (dropped || !linked())) retryIn(1000); }
   }
 }
 
@@ -1248,8 +1258,12 @@ for (const b of document.querySelectorAll('#win button')) b.onclick = () => {
 };
 /* Twice a second, whatever is on screen: forget old readings (hidden plots too), and notice when frames stop coming. Tiles are
  * otherwise only updated by frames, so without this a stalled link left its last numbers standing as if they were live. */
+let tickAt = 0;
 setInterval(() => {
   const now = performance.now();
+  if (now - tickAt > 3000) triedAt = now;                    // the phone was asleep: give the link a moment before judging it
+  tickAt = now;
+  unstick(now);
   for (const k in plots) { const q = plots[k].pts; let i = 0; while (i < q.length && q[i][0] < now - MAX_KEEP_MS) i++; if (i) q.splice(0, i); }
   if (demoTimer || !frameAt) return;
   if (now - statusAt > 1000) { statusAt = now; updateStatus(now); }
